@@ -1,0 +1,923 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:LikeJ.Bibles.App.Controls">
+
+    <!-- 設計基調：紙張暖白 + 墨色文字 + 磚紅強調；經文用襯線，介面用黑體。 -->
+    <Color x:Key="PaperColor">#FBF8F3</Color>
+    <Color x:Key="InkColor">#1F1B16</Color>
+    <Color x:Key="MutedInkColor">#6B6157</Color>
+    <Color x:Key="AccentColor">#B4532A</Color>
+    <Color x:Key="RuleColor">#E6DFD4</Color>
+    <!-- ToolTip 這類「浮起來的一層紙」用比 Rule 深一階的邊：沒有陰影時，1px 的 Rule 幾乎看不出邊界。 -->
+    <Color x:Key="PaperEdgeColor">#CDBFAC</Color>
+    <!-- 整節選取的底色：紙色上再深一階的暖米，不加框線、不用強調色（強調色留給磚紅文字）。 -->
+    <Color x:Key="SelectionTintColor">#F1E3CB</Color>
+    <!-- 選取節號的磚紅要壓深一階：原本的 Accent 落在米色底上只有 3.6:1，
+         12px 字過不了 WCAG AA；這個值約 6:1，仍是同一個磚紅家族。 -->
+    <Color x:Key="SelectionLabelColor">#8C3A1C</Color>
+    <!-- 選取疊在「沒有標記」的節上時用的中性灰：紙色上只深一階（#E9E7E1 太重，看起來像整段被塗掉）。
+         只有 7 階的差，仍看得出選取範圍，又不會把經文壓下去。 -->
+    <Color x:Key="SelectionNeutralColor">#F4F1EC</Color>
+    <!-- 標記五層級的底色：都是紙色上很淡的一層，靠色相分辨（暖→冷），不是紅綠燈。
+         刻意與選取的暖米 #F1E3CB 分開，選取是「當下」，標記是「長期」。 -->
+    <Color x:Key="Mark1Color">#F7C89B</Color>
+    <Color x:Key="Mark2Color">#E9DCC0</Color>
+    <Color x:Key="Mark3Color">#E4D6D9</Color>
+    <Color x:Key="Mark4Color">#D5E3D2</Color>
+    <Color x:Key="Mark5Color">#D3DFEF</Color>
+
+    <SolidColorBrush x:Key="PaperBrush" Color="{StaticResource PaperColor}" />
+    <SolidColorBrush x:Key="InkBrush" Color="{StaticResource InkColor}" />
+    <SolidColorBrush x:Key="MutedInkBrush" Color="{StaticResource MutedInkColor}" />
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+    <SolidColorBrush x:Key="RuleBrush" Color="{StaticResource RuleColor}" />
+    <SolidColorBrush x:Key="PaperEdgeBrush" Color="{StaticResource PaperEdgeColor}" />
+    <SolidColorBrush x:Key="SelectionTintBrush" Color="{StaticResource SelectionTintColor}" />
+    <!-- 選取疊在「沒有標記」的節上時用的中性灰：不帶暖色，才不會和五個層級的淡色搶。
+         有標記的節不再鋪任何選取底色，只靠列底 1px 磚紅線與節號轉色。 -->
+    <SolidColorBrush x:Key="SelectionNeutralBrush" Color="{StaticResource SelectionNeutralColor}" />
+    <!-- 選取疊在標記底色上用的半透明米色：只選取時看得到米色，選取＋標記時兩種都讀得到。 -->
+    <SolidColorBrush x:Key="SelectionTintSoftBrush" Color="{StaticResource SelectionTintColor}" Opacity="0.6" />
+    <SolidColorBrush x:Key="SelectionLabelBrush" Color="{StaticResource SelectionLabelColor}" />
+    <SolidColorBrush x:Key="Mark1Brush" Color="{StaticResource Mark1Color}" />
+    <SolidColorBrush x:Key="Mark2Brush" Color="{StaticResource Mark2Color}" />
+    <SolidColorBrush x:Key="Mark3Brush" Color="{StaticResource Mark3Color}" />
+    <SolidColorBrush x:Key="Mark4Brush" Color="{StaticResource Mark4Color}" />
+    <SolidColorBrush x:Key="Mark5Brush" Color="{StaticResource Mark5Color}" />
+
+    <!-- 鍵盤焦點框：系統預設是黑色虛線，在紙面上很刺眼；改成 1px 磚紅細框，跟底線同一套語彙。 -->
+    <Style x:Key="PaperFocusVisual">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="1" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                            SnapsToDevicePixels="True" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <FontFamily x:Key="UiFont">Microsoft JhengHei UI</FontFamily>
+    <!-- 依序退回：Noto Serif TC 缺台語罕字（㧎、刣…）→ Open Han Bible TC 補齊；
+         巴克禮台漢本還有 3 個字只在 Windows 的擴充字集（MingLiU-ExtB／HKSCS）裡。 -->
+    <FontFamily x:Key="TextFont">Noto Serif TC, Open Han Bible TC, MingLiU-ExtB, MingLiU_HKSCS, Microsoft JhengHei UI</FontFamily>
+
+    <!-- 間距節奏：只用 8 / 12 / 20 / 32。 -->
+    <Thickness x:Key="PageMargin">48,20,48,24</Thickness>
+    <Thickness x:Key="Space32">0,0,0,32</Thickness>
+    <!-- 標頭與經文之間的留白：經文區優先，這裡只留 2（第十九輪再收）。 -->
+    <Thickness x:Key="HeaderGap">0,0,0,2</Thickness>
+
+    <Style x:Key="Overline" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+    </Style>
+
+    <Style x:Key="DisplayText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="34" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="LineHeight" Value="40" />
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+    </Style>
+
+    <Style x:Key="SubheadStrong" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    </Style>
+
+    <Style x:Key="Subhead" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+    </Style>
+
+    <Style x:Key="SectionLabel" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+    </Style>
+
+    <!-- 經文必須可選取複製：唯讀 RichTextBox，行高由字級換算。
+         注意：這裡不要寫 FontFamily／FontSize／FontWeight，讓它們從外層 ItemsControl 繼承，
+         否則字級、字型下拉會失效（Style setter 會壓過繼承值）。 -->
+    <Style x:Key="SelectableBodyText" TargetType="{x:Type controls:SelectableVerse}">
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="IsReadOnly" Value="True" />
+        <Setter Property="IsReadOnlyCaretVisible" Value="False" />
+        <Setter Property="IsUndoEnabled" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="SpellCheck.IsEnabled" Value="False" />
+        <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+        <Setter Property="SelectionOpacity" Value="0.35" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+    </Style>
+
+    <Style x:Key="VerseLabel" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <!-- 節號永遠常體：粗體開關只給經文正文。 -->
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <!-- 34 是單節／兩位數範圍的基準；三位數範圍（詩119:100–119）讓它自然長寬，
+             寧可該列正文右移一點，也不要節號被切掉或擠出紙邊。 -->
+        <Setter Property="MinWidth" Value="34" />
+        <Setter Property="TextAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="Margin" Value="0,6,12,0" />
+    </Style>
+
+    <!-- 節號：可以點（選這一節）、Shift 點另一節選一整段。
+         命中區比字大一點，hover 給一層淡底，讓「這裡可以點」看得出來。 -->
+    <Style x:Key="VerseLabelButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="2,0" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{StaticResource RuleBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 查詢框：底線式輸入，聚焦或錯誤時底線轉磚紅。 -->
+    <Style x:Key="LookupBox" TargetType="TextBox">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
+        <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+        <Setter Property="SelectionOpacity" Value="0.35" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <!-- 上下對稱：PART_ContentHost 用 Padding 當 Margin，4/8 會把文字往上頂 2px（基線對不上「查詢」）。 -->
+        <Setter Property="Padding" Value="0,6,24,6" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Grid>
+                        <Border x:Name="Underline" BorderBrush="{StaticResource RuleBrush}"
+                                BorderThickness="0,0,0,1" VerticalAlignment="Bottom" />
+                        <TextBlock x:Name="Hint" Text="輸入參照或字詞，如 約3:16"
+                                   FontFamily="{StaticResource UiFont}" FontSize="13"
+                                   Foreground="{StaticResource MutedInkBrush}"
+                                   Margin="{TemplateBinding Padding}"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False" Visibility="Collapsed" />
+                        <TextBlock x:Name="EnterHint" Text="Enter" FontFamily="{StaticResource UiFont}"
+                                   FontSize="11" Foreground="{StaticResource MutedInkBrush}" Opacity="0.8"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                                   IsHitTestVisible="False" />
+                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
+                                      VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Text" Value="">
+                            <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Underline" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="EnterHint" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding HasError}" Value="True">
+                            <Setter TargetName="Underline" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="StatusText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <!-- 可按下展開的標題／章號：文字保持墨色，只有右側小箭頭在 hover 時轉磚紅。
+         整塊（文字＋箭頭＋Padding）都可點，不要只讓字面那一小條能按。 -->
+    <Style x:Key="PickerButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="6,4" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <StackPanel Orientation="Horizontal">
+                            <ContentPresenter VerticalAlignment="Center" />
+                            <Path x:Name="Caret" Data="M 0,0 L 7,0 L 3.5,4 Z" Fill="{StaticResource MutedInkBrush}"
+                                  Opacity="0.8" Margin="8,0,0,1" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Caret" Property="Fill" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Caret" Property="Opacity" Value="1" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Caret" Property="Fill" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 上一章／下一章：小而安靜，滑鼠移上去才轉磚紅。 -->
+    <Style x:Key="StepButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="Width" Value="30" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.25" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ToolTip 也走紙面語彙：系統預設是淡黃底＋陰影，跟整張紙不合。
+         用隱含樣式，全 app 的提示文字都一起換掉（第二十二輪補，設計審核的「中」）。 -->
+    <Style TargetType="ToolTip">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="Background" Value="{StaticResource PaperBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource PaperEdgeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 索引裡的次要動作（關閉、回書卷）：只有文字，hover 轉磚紅；命中區比字面大一圈。 -->
+    <Style x:Key="QuietButton" TargetType="Button">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="5,5" />
+        <Setter Property="MinWidth" Value="34" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 搜尋結果的一列：整列可點（滑鼠優先），hover 只給紙上一層淡色，不加框線。 -->
+    <Style x:Key="SearchHitRow" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="Padding" Value="0,7" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{StaticResource RuleBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Background" Value="{StaticResource RuleBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 標記層級的勾選框：12px 方塊＋L1…L5。未勾只有框線，勾了填該層級的顏色。
+         顏色由 Tag 帶進來（Tag="{StaticResource Mark1Brush}"）。不用預設 CheckBox 的打勾圖案：
+         紙面上一個填色方塊比勾勾安靜，也剛好跟清單前面的色塊對應。 -->
+    <Style x:Key="MarkLevelCheck" TargetType="CheckBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" Background="Transparent" Margin="0,0,16,0">
+                        <Border x:Name="Swatch" Width="12" Height="12" VerticalAlignment="Center"
+                                Background="Transparent" BorderThickness="1"
+                                BorderBrush="{StaticResource RuleBrush}" />
+                        <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Swatch" Property="Background"
+                                    Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                            <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Swatch" Property="BorderBrush" Value="{StaticResource MutedInkBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 搜尋結果的經文：16px 襯線，行高比正文鬆一點（一行以內居多，但仍可能折行）。 -->
+    <!-- 搜尋結果的經文：字型／字級／字重／行高由外層 ItemsControl 綁閱讀設定（ReadingFont*），
+         這裡不要再寫死任何字級——否則使用者調字級時結果畫面不會跟著變。 -->
+    <Style x:Key="SearchHitText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- 讀法／欄數切換：純文字鈕，選中的用墨色粗體。命中區比字面大一圈，hover 給底線。 -->
+    <Style x:Key="ModeToggleButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}"
+                            BorderThickness="0,0,0,1" BorderBrush="Transparent">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 閱讀頁籤：像書籤排在同一個書口上；選中的那頁字轉墨、底下 1px 磚紅。 -->
+    <Style x:Key="TabTitleButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="Padding" Value="6,5" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <TextBlock Text="{TemplateBinding Content}" TextTrimming="CharacterEllipsis"
+                                   MaxWidth="150" VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+            </Trigger>
+            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                <Setter Property="FontWeight" Value="Bold" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 頁籤的 × 與「＋」：安靜的小字，hover 才轉磚紅。 -->
+    <Style x:Key="TabCloseButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="Padding" Value="6,4" />
+        <Setter Property="MinWidth" Value="26" />
+        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.35" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 每一欄譯本列右端的「移除這一欄」：和頁籤的 × 同一個語彙，但大一點（28×28）好點。 -->
+    <Style x:Key="ColumnCloseButton" TargetType="Button" BasedOn="{StaticResource TabCloseButton}">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="6,2" />
+    </Style>
+
+    <!-- 索引裡的書名：襯線、像目錄；目前讀的那卷用磚紅。 -->
+    <Style x:Key="IndexBookButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent">
+                        <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                            <Setter Property="FontWeight" Value="Bold" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 索引裡的章號：等寬格線感的表格，目前這章用磚紅；有章標記的那一章用層級色當底。 -->
+    <Style x:Key="IndexChapterButton" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <!-- 章標記的五個層級：整格上底色，讓「這一章被標過」一眼看得出來。 -->
+                        <DataTrigger Binding="{Binding MarkLevel}" Value="1">
+                            <Setter Property="Background" Value="{StaticResource Mark1Brush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding MarkLevel}" Value="2">
+                            <Setter Property="Background" Value="{StaticResource Mark2Brush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding MarkLevel}" Value="3">
+                            <Setter Property="Background" Value="{StaticResource Mark3Brush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding MarkLevel}" Value="4">
+                            <Setter Property="Background" Value="{StaticResource Mark4Brush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding MarkLevel}" Value="5">
+                            <Setter Property="Background" Value="{StaticResource Mark5Brush}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                            <Setter Property="FontWeight" Value="Bold" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 閱讀區與索引列表的細捲軸：沒有箭頭、沒有軌道底色，只有 6px 墨色滑塊（命中區 8px），
+         免得滾動條把紙面切成一塊灰色。滑塊最小 28px、平常 50% 墨色，hover 65%、拖曳 80%，
+         遠看是一條節制的位置指示，滑鼠移上去就抓得到。垂直／水平各一個骨架，不靠 Orientation 猜。 -->
+    <ControlTemplate x:Key="ThinScrollBarVertical" TargetType="ScrollBar">
+        <Grid Background="Transparent">
+            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" />
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb>
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border x:Name="ThumbBar" MinHeight="28" Margin="1,2" CornerRadius="3"
+                                        HorizontalAlignment="Stretch"
+                                        Background="{StaticResource MutedInkBrush}" Opacity="0.5" />
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="ThumbBar" Property="Opacity" Value="0.65" />
+                                    </Trigger>
+                                    <Trigger Property="IsDragging" Value="True">
+                                        <Setter TargetName="ThumbBar" Property="Opacity" Value="0.8" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" />
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="ThinScrollBarHorizontal" TargetType="ScrollBar">
+        <Grid Background="Transparent">
+            <Track x:Name="PART_Track" IsDirectionReversed="False" Orientation="Horizontal">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False" />
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb>
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border x:Name="ThumbBar" MinWidth="28" Margin="2,1" CornerRadius="3"
+                                        VerticalAlignment="Stretch"
+                                        Background="{StaticResource MutedInkBrush}" Opacity="0.5" />
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="ThumbBar" Property="Opacity" Value="0.65" />
+                                    </Trigger>
+                                    <Trigger Property="IsDragging" Value="True">
+                                        <Setter TargetName="ThumbBar" Property="Opacity" Value="0.8" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False" />
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+    </ControlTemplate>
+
+    <Style x:Key="ThinScrollBar" TargetType="ScrollBar">
+        <Setter Property="Width" Value="8" />
+        <Setter Property="MinWidth" Value="8" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Template" Value="{StaticResource ThinScrollBarVertical}" />
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Height" Value="8" />
+                <Setter Property="MinHeight" Value="8" />
+                <Setter Property="Template" Value="{StaticResource ThinScrollBarHorizontal}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 譯本下拉：介面字、無邊框，展開的選單是紙色＋1px 規則線，沒有陰影。 -->
+    <Style x:Key="VersionItem" TargetType="ComboBoxItem">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <!-- ComboBox 本身是粗體，項目要自己阻斷，否則「選中＝粗體」看不出來。 -->
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="12,8" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- 滑鼠所在＝淡紙色底，墨色文字；目前譯本＝磚紅＋粗體。兩種訊號不搶。 -->
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter Property="Background" Value="{StaticResource RuleBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                            <Setter Property="FontWeight" Value="Bold" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="VersionPicker" TargetType="ComboBox">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource PaperFocusVisual}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="MaxDropDownHeight" Value="360" />
+        <!-- 撐滿整欄：整條都是可點區，不是只包住文字。 -->
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="MinWidth" Value="168" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource VersionItem}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <ToggleButton x:Name="Toggle" Focusable="False" ClickMode="Press"
+                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border Background="Transparent" />
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+
+                        <!-- 文字與箭頭靠左排（箭頭貼著字，不飄到欄尾）；
+                             整條的點擊交給底下那顆透明的 ToggleButton，所以空白處也點得動。 -->
+                        <StackPanel Orientation="Horizontal" IsHitTestVisible="False" VerticalAlignment="Center">
+                            <ContentPresenter Content="{Binding SelectedItem.Name, RelativeSource={RelativeSource TemplatedParent}}"
+                                              VerticalAlignment="Center" />
+                            <Path x:Name="Caret" Data="M 0,0 L 7,0 L 3.5,4 Z"
+                                  Fill="{StaticResource MutedInkBrush}"
+                                  Opacity="0.8" Margin="8,0,0,1" VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}"
+                               StaysOpen="False" AllowsTransparency="True" Placement="Bottom">
+                            <Border Background="{StaticResource PaperBrush}" BorderBrush="{StaticResource RuleBrush}"
+                                    BorderThickness="1" Padding="0,6"
+                                    MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel IsItemsHost="True" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Caret" Property="Fill" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Caret" Property="Opacity" Value="1" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+
+    <Style x:Key="MessageTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="IndexTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="MessageBody" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="LineHeight" Value="22" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="MaxWidth" Value="420" />
+        <Setter Property="TextAlignment" Value="Center" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+    </Style>
+
+    <!-- 譯本抬頭下方的 28×1 磚紅短線。上下的留白已經很緊：上面的 4 是短線離章號列，
+         下面的 8 是短線到第一節；使用者要求「空間盡量給經文」。 -->
+    <Style x:Key="AccentRule" TargetType="Border">
+        <Setter Property="Width" Value="28" />
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="0,4,0,8" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+    </Style>
+
+    <Style x:Key="ColumnDivider" TargetType="Border">
+        <Setter Property="Width" Value="1" />
+        <Setter Property="Background" Value="{StaticResource RuleBrush}" />
+    </Style>
+
+
+    <!-- 字型選單：比譯本選單窄，名稱就兩三個字；寬度跟著字走，caret 不要飄到半個字距外。 -->
+    <Style x:Key="SmallPicker" TargetType="ComboBox" BasedOn="{StaticResource VersionPicker}">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MaxWidth" Value="140" />
+    </Style>
+
+    <!-- 自由對照時每一欄自己的卷章標題：與大標題同一家族，但小一號。 -->
+    <Style x:Key="ColumnTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- 經文右鍵選單：紙色底＋1px RuleBrush，不用系統白、沒有陰影與圓角，
+         和譯本下拉、索引面板同一套語彙。 -->
+    <Style x:Key="VerseMenu" TargetType="ContextMenu">
+        <Setter Property="Background" Value="{StaticResource PaperBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource RuleBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <!-- 不要系統陰影：紙上的一張紙，不加投影；影子會讓整張變成半透明的分層視窗。 -->
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}">
+                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="VerseMenuItem" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="12,7" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid>
+                        <Border x:Name="Row" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <DockPanel>
+                                <!-- 有子選單時右端出現 ›，沒有就留白（寬度不變，字不會左右跳）。 -->
+                                <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="›"
+                                           Margin="12,0,0,0" Foreground="{StaticResource MutedInkBrush}"
+                                           Visibility="Collapsed" />
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
+                                                  VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <!-- 子選單（例如「標記」→ 層級 1–5）：同一個紙色邊框，不靠系統預設樣式。 -->
+                        <Popup x:Name="PART_Popup" Placement="Right" Focusable="False"
+                               AllowsTransparency="True" PopupAnimation="None"
+                               IsOpen="{TemplateBinding IsSubmenuOpen}">
+                            <Border Background="{StaticResource PaperBrush}"
+                                    BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                    Padding="4" Margin="0,0,6,0">
+                                <StackPanel IsItemsHost="True"
+                                            KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{StaticResource RuleBrush}" />
+                        </Trigger>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.35" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="VerseMenuSeparator" TargetType="Separator">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1" Margin="4" Background="{StaticResource RuleBrush}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/App/">
+    <Project Path="LikeJ.Bibles.App/LikeJ.Bibles.App.csproj" />
+    <Project Path="LikeJ.Bibles.Core/LikeJ.Bibles.Core.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="../tests/LikeJ.Bibles.Tests/LikeJ.Bibles.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,75 @@
+{
+  "Reference": "以賽亞書 45",
+  "LeftVersion": "rcuv",
+  "RightVersion": "rcuv",
+  "IsComparing": false,
+  "Mode": "free",
+  "RightReference": "詩篇 23",
+  "FontSize": 19,
+  "FontFamily": "serif",
+  "Bold": false,
+  "Width": 0,
+  "Tabs": [
+    {
+      "Reference": "以賽亞書 45",
+      "LeftVersion": "rcuv",
+      "RightVersion": "rcuv",
+      "Mode": "free",
+      "RightReference": "詩篇 23",
+      "ColumnCount": 2,
+      "References": [
+        "以賽亞書 45",
+        "詩篇 23"
+      ],
+      "Versions": [
+        "rcuv",
+        "rcuv"
+      ]
+    },
+    {
+      "Reference": "傳道書 12",
+      "LeftVersion": "rcuv",
+      "RightVersion": "rcuv",
+      "Mode": "free",
+      "RightReference": "以斯帖記 9",
+      "ColumnCount": 2,
+      "References": [
+        "傳道書 12",
+        "以斯帖記 9"
+      ],
+      "Versions": [
+        "rcuv",
+        "rcuv"
+      ]
+    }
+  ],
+  "ActiveTab": 0,
+  "Height": 0,
+  "Left": 575,
+  "Top": 169,
+  "Maximized": false,
+  "Marks": [
+    {
+      "Reference": "詩篇 91",
+      "Level": 1,
+      "Text": ""
+    },
+    {
+      "Reference": "詩篇 23",
+      "Level": 1,
+      "Text": ""
+    },
+    {
+      "Reference": "以賽亞書 45:3",
+      "Level": 5,
+      "Text": "我要將暗中的寶物和隱藏的財富賜給你， 使你知道提名召你的 就是我－耶和華，以色列的上帝。"
+    }
+  ],
+  "RecentQueries": [
+    "隱藏",
+    "盼望",
+    "創世記 3",
+    "詩篇 23"
+  ],
+  "SearchVersion": "rcuv"
+}
