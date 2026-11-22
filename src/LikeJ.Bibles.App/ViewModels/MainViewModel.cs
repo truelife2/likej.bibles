@@ -2959,11 +2959,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
 
     // ── 朗讀（TTS） ───────────────────────────────────────────
 
-    /// <summary>第 column 欄按「播放」時的起點：有整節選取就從選取的第一節開始，否則從章首。</summary>
+    /// <summary>第 column 欄按「播放」時的起點：有整節選取就從選取的第一節開始，否則從這一欄顯示的第一節。</summary>
     public int SpeechStartVerse(int column) =>
         _selectedVerses.TryGetValue(column, out var selected) && selected.Count > 0 ? selected.Min : 0;
 
-    /// <summary>從某一欄這一章的第一節開始朗讀（欄位標頭的「朗讀」）。</summary>
+    /// <summary>從某一欄目前顯示的節開始朗讀（欄位標頭的「朗讀」）。</summary>
     public void SpeakColumnChapter(int column) => ReadAloud.Start(column);
 
     /// <summary>
@@ -2992,6 +2992,20 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
     string ISpeechContext.VersionNameFor(int column) => ColumnVersion(column).Name;
 
     int ISpeechContext.PreferredStartVerse(int column) => SpeechStartVerse(column);
+
+    int ISpeechContext.ColumnFirstVisibleVerse(int column) => VisibleVerseRange(column).First;
+
+    int ISpeechContext.ColumnLastVisibleVerse(int column) => VisibleVerseRange(column).Last;
+
+    /// <summary>這一欄畫面上實際看得到的節範圍；朗讀只念這裡面的節。</summary>
+    private (int First, int Last) VisibleVerseRange(int column)
+    {
+        column = Math.Clamp(column, 0, Math.Max(0, _columns.Count - 1));
+        if (column >= _columns.Count) return (0, 0);
+
+        var verses = _columns[column].Verses;
+        return verses.Count == 0 ? (0, 0) : (verses.Min(verse => verse.Start), verses.Max(verse => verse.End));
+    }
 
     void ISpeechContext.ShowFromSpeech(int column, BibleBook book, int chapter, int verse)
     {

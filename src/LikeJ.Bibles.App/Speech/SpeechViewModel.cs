@@ -14,7 +14,7 @@ public enum SpeechState
 }
 
 /// <summary>
-/// 朗讀的佇列與狀態機：以「欄」為單位，一次念那一欄的一章、逐節前進，章末可自動接下一章。
+/// 朗讀的佇列與狀態機：以「欄」為單位，念那一欄畫面上顯示的節、逐節前進；顯示整章時章末可自動接下一章。
 /// 引擎的事件在背景執行緒，這裡一律撥回 UI 執行緒；手動跳節會遞增 generation，
 /// 讓舊的「念完了」回呼失效，不會多跳一節。
 /// 中文與英文各自指定語音，實際用哪一個由這一節的經文語言決定。
@@ -33,6 +33,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     private int _generation;
     private bool _headingPending;
     private bool _singleVerse;
+    private bool _rangeLimited;
     private bool _currentEnglish;
     private bool _previewEnglish;
     private bool _fellBackToLocal;
@@ -121,7 +122,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         get
         {
             if (_state == SpeechState.Idle || _book is null || CurrentVerse <= 0)
-                return "按「播放」從目前這一欄的這一章開始朗讀。";
+                return "按「播放」從目前這一欄顯示的第一節開始朗讀。";
 
             var verse = _verses[_index];
             var range = verse.End > verse.Start ? $"第 {verse.Start}–{verse.End} 節" : $"第 {verse.Start} 節";
@@ -254,7 +255,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    /// <summary>從第 column 欄這一章的 fromVerse 開始朗讀；0＝章首。</summary>
+    /// <summary>從第 column 欄顯示的第一節開始朗讀；0＝顯示範圍開頭。</summary>
     public void Start(int column, int fromVerse = 0)
     {
         if (!IsAvailable) return;
@@ -270,7 +271,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
 
     /// <summary>
     /// 從某一欄的某一節開始朗讀。singleVerse＝只念這一節（右鍵「朗讀這一節」），
-    /// 否則一路念到章末（「從這一節朗讀」）。章節位置由閱讀畫面那一欄決定。
+    /// 否則一路念到顯示範圍結束（「從這一節朗讀」）。章節位置由閱讀畫面那一欄決定。
     /// </summary>
     public void StartAt(int column, int fromVerse, bool singleVerse = false)
     {
@@ -332,7 +333,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         RaiseState();
     }
 
-    /// <summary>下一節；章末接下一章第一節。</summary>
+    /// <summary>下一節；顯示範圍最後一節時，若整章都已顯示才接下一章。</summary>
     public void NextVerse()
     {
         if (_state == SpeechState.Idle)
@@ -395,30 +396,36 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         SpeakCurrent();
     }
 
-    /// <summary>設定視窗的「試聽」：沒在朗讀就念一段示範；正在朗讀就重念這一節，順便聽新設定。</summary>
-    public void Preview()
+    /// <summary>設定視窗的「試聽」：用上次試聽的語言念一段示範。</summary>
+    public void Preview() => Preview(_previewEnglish);
+
+    public void PreviewChinese() => Preview(english: false);
+
+    public void PreviewEnglish() => Preview(english: true);
+
+    private void Preview(bool english)
     {
         if (!IsAvailable) return;
 
-        if (IsActive)
-        {
-            RestartCurrent();
-            return;
-        }
+        // 正在朗讀時先停下來，試聽才聽得到設定的語言與語音；試聽完維持停止，不會自己接下一節。
+        if (IsActive) Stop();
 
         _speaker.Engine = Preferences.Engine;
         _fellBackToLocal = false;
         SetNotice(string.Empty);
-        SpeakPreview();
+        _previewEnglish = english;
+        SpeakPreview(english);
     }
 
-    private void SpeakPreview()
+    private void SpeakPreview() => SpeakPreview(_previewEnglish);
+
+    private void SpeakPreview(bool english)
     {
-        var text = _previewEnglish
+        var text = english
             ? "In the beginning, God created the heavens and the earth. This is a voice preview."
             : "起初，上帝創造天地。這是朗讀語音的試聽。";
 
-        var voice = ResolveVoice(_previewEnglish, PreferredVoice(_previewEnglish));
+        var voice = ResolveVoice(english, PreferredVoice(english));
 
         _speaker.Stop();
         if (!_speaker.Speak(text, voice?.Name, Preferences.Rate, Preferences.Volume))
@@ -456,29 +463,46 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
 
         _column = column;
         _singleVerse = singleVerse;
-        return LoadChapter(book, chapter, fromVerse);
+
+        // 朗讀跟著畫面走：畫面只顯示 1–5 節時，念完第 5 節就停，不會在看不到的地方繼續念。
+        var firstVisible = _context.ColumnFirstVisibleVerse(column);
+        var lastVisible = _context.ColumnLastVisibleVerse(column);
+        if (fromVerse <= 0) fromVerse = firstVisible;
+
+        return LoadChapter(book, chapter, fromVerse, lastVisible);
     }
 
-    /// <summary>讀一章並把指標放到 fromVerse 之後的第一節；fromVerse 很大時放最後一節。</summary>
-    private bool LoadChapter(BibleBook book, int chapter, int fromVerse)
+    /// <summary>
+    /// 讀一章並把指標放到 fromVerse 之後的第一節；fromVerse 很大時放最後一節。
+    /// lastVisibleVerse &gt; 0 表示畫面只顯示到這一節，朗讀範圍也跟著停在這裡。
+    /// </summary>
+    private bool LoadChapter(BibleBook book, int chapter, int fromVerse, int lastVisibleVerse = 0)
     {
         var repository = _context.Repository;
         if (repository is null) return false;
 
-        var verses = repository
+        var all = repository
             .LoadChapter(_context.VersionCodeFor(_column), book, chapter)?
             .Verses
             .Where(verse => verse.Start > 0 && SpokenText.Clean(verse.Text).Length > 0)
             .ToList();
 
-        if (verses is not { Count: > 0 }) return false;
+        if (all is not { Count: > 0 }) return false;
+
+        var chapterLast = all[^1].End;
+        var verses = lastVisibleVerse > 0
+            ? all.Where(verse => verse.Start <= lastVisibleVerse).ToList()
+            : all;
+        if (verses.Count == 0) return false;
 
         _book = book;
         _chapter = chapter;
+        _rangeLimited = lastVisibleVerse > 0 && chapterLast > lastVisibleVerse;
         _verses.Clear();
         _verses.AddRange(verses);
 
-        var index = fromVerse > 0 ? _verses.FindIndex(verse => verse.Start >= fromVerse) : 0;
+        // 起點落在範圍節（例如台語版 5–15）中間時，也要從那一節整段開始念。
+        var index = fromVerse > 0 ? _verses.FindIndex(verse => verse.End >= fromVerse) : 0;
         _index = index >= 0 ? index : _verses.Count - 1;
         _headingPending = true;
         return true;
@@ -568,6 +592,13 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         {
             _index++;
             SpeakCurrent();
+            return;
+        }
+
+        // 畫面只顯示部分節時，念到畫面最後一節就停，不自動跳到下一章。
+        if (_rangeLimited)
+        {
+            Stop();
             return;
         }
 

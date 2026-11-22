@@ -14,7 +14,9 @@ public partial class SpeechSettingsWindow : Window
         DataContext = speech;
     }
 
-    private void OnPreviewClick(object sender, RoutedEventArgs e) => _speech.Preview();
+    private void OnPreviewChineseClick(object sender, RoutedEventArgs e) => _speech.PreviewChinese();
+
+    private void OnPreviewEnglishClick(object sender, RoutedEventArgs e) => _speech.PreviewEnglish();
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 }

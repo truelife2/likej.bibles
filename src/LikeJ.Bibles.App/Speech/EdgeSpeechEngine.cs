@@ -26,10 +26,14 @@ internal sealed class EdgeSpeechEngine : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly string _tempDirectory;
 
+    private readonly SemaphoreSlim _turnGate = new(1, 1);
+
     private CancellationTokenSource? _synthesis;
+    private ClientWebSocket? _socket;
     private string? _audioPath;
     private int _generation;
     private int _playbackGeneration = -1;
+    private bool _turnInProgress;
     private bool _pauseRequested;
     private bool _isSpeaking;
     private bool _isPaused;
@@ -124,28 +128,59 @@ internal sealed class EdgeSpeechEngine : IDisposable
         }
     }
 
-    private static async Task<byte[]> SynthesizeAsync(
+    private async Task<byte[]> SynthesizeAsync(
         string text,
         SpeechVoice voice,
         int rate,
         CancellationToken token)
     {
-        using var socket = new ClientWebSocket();
-        socket.Options.AddSubProtocol("synthesize");
-        socket.Options.SetRequestHeader("Pragma", "no-cache");
-        socket.Options.SetRequestHeader("Cache-Control", "no-cache");
-        socket.Options.SetRequestHeader("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold");
-        socket.Options.SetRequestHeader(
-            "User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0");
-        socket.Options.SetRequestHeader("Accept-Language", "en-US,en;q=0.9");
-        socket.Options.SetRequestHeader("Cookie", "muid=" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)));
+        await _turnGate.WaitAsync(token);
 
-        var url = $"{Endpoint}&ConnectionId={Guid.NewGuid():N}&Sec-MS-GEC={BuildGec()}&Sec-MS-GEC-Version={GecVersion}";
-        await socket.ConnectAsync(new Uri(url), token);
-        if (socket.State != WebSocketState.Open) throw new InvalidOperationException("無法建立 Edge 語音連線。");
+        try
+        {
+            _turnInProgress = true;
 
-        await SendTextAsync(socket, BuildConfigMessage(), token);
+            // 微軟對「短時間內大量新連線」會回 429。正常朗讀每個小節都重連一定踩到，
+            // 所以整段朗讀共用同一條 WebSocket；連線若被伺服器關掉才重連並重送這一次。
+            Exception? last = null;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    return await SynthesizeOnSocketAsync(text, voice, rate, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    CloseSocket();
+                    throw;
+                }
+                catch (Exception e)
+                {
+                    last = e;
+                    CloseSocket();
+                    Trace($"Edge 第 {attempt + 1} 次嘗試失敗：{e.Message}");
+
+                    if (attempt < 2)
+                        await Task.Delay(attempt == 0 ? 700 : 1800, token);
+                }
+            }
+
+            throw last ?? new InvalidOperationException("Edge 語音服務無法使用。");
+        }
+        finally
+        {
+            _turnInProgress = false;
+            _turnGate.Release();
+        }
+    }
+
+    private async Task<byte[]> SynthesizeOnSocketAsync(
+        string text,
+        SpeechVoice voice,
+        int rate,
+        CancellationToken token)
+    {
+        var socket = await EnsureSocketAsync(token);
         await SendTextAsync(socket, BuildSsmlMessage(text, voice, rate), token);
 
         var audio = new MemoryStream();
@@ -187,6 +222,54 @@ internal sealed class EdgeSpeechEngine : IDisposable
         if (audio.Length == 0) throw new InvalidOperationException("Edge 語音服務沒有回傳音訊。");
 
         return audio.ToArray();
+    }
+
+    private async Task<ClientWebSocket> EnsureSocketAsync(CancellationToken token)
+    {
+        if (_socket is { State: WebSocketState.Open } socket) return socket;
+
+        CloseSocket();
+
+        socket = new ClientWebSocket();
+        socket.Options.AddSubProtocol("synthesize");
+        socket.Options.SetRequestHeader("Pragma", "no-cache");
+        socket.Options.SetRequestHeader("Cache-Control", "no-cache");
+        socket.Options.SetRequestHeader("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold");
+        socket.Options.SetRequestHeader(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0");
+        socket.Options.SetRequestHeader("Accept-Language", "en-US,en;q=0.9");
+        socket.Options.SetRequestHeader("Cookie", "muid=" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)));
+
+        var url = $"{Endpoint}&ConnectionId={Guid.NewGuid():N}&Sec-MS-GEC={BuildGec()}&Sec-MS-GEC-Version={GecVersion}";
+        await socket.ConnectAsync(new Uri(url), token);
+        if (socket.State != WebSocketState.Open)
+        {
+            socket.Dispose();
+            throw new InvalidOperationException("無法建立 Edge 語音連線。");
+        }
+
+        _socket = socket;
+        await SendTextAsync(socket, BuildConfigMessage(), token);
+        Trace("Edge 已建立連線，後續朗讀共用。");
+        return socket;
+    }
+
+    private void CloseSocket()
+    {
+        var socket = _socket;
+        _socket = null;
+        if (socket is null) return;
+
+        try
+        {
+            if (socket.State == WebSocketState.Open) socket.Abort();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        socket.Dispose();
     }
 
     private static async Task SendTextAsync(ClientWebSocket socket, string message, CancellationToken token)
@@ -360,6 +443,9 @@ internal sealed class EdgeSpeechEngine : IDisposable
         {
         }
 
+        // 合成到一半被停掉時，連線上還留著未讀完的回應；這條連線不能再拿來送下一次。
+        if (_turnInProgress) CloseSocket();
+
         try
         {
             _player.Stop();
@@ -413,6 +499,7 @@ internal sealed class EdgeSpeechEngine : IDisposable
         _disposed = true;
 
         Stop();
+        CloseSocket();
         _synthesis?.Dispose();
         _player.Close();
     }

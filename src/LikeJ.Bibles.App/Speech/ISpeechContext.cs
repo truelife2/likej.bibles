@@ -23,8 +23,15 @@ public interface ISpeechContext
     /// <summary>第 column 欄的譯本顯示名稱（狀態列用）。</summary>
     string VersionNameFor(int column);
 
-    /// <summary>從第 column 欄按播放時從哪一節開始；0＝這一章開頭，有整節選取時是選取的第一節。</summary>
+    /// <summary>從第 column 欄按播放時從哪一節開始；0＝這一欄目前顯示的第一節，有整節選取時是選取的第一節。</summary>
     int PreferredStartVerse(int column);
+
+    /// <summary>第 column 欄目前顯示的第一節；朗讀只念畫面上看得到的節，不跨到畫面外。</summary>
+    int ColumnFirstVisibleVerse(int column);
+
+    /// <summary>第 column 欄目前顯示的最後一節；0＝沒有限制（整章）。</summary>
+    int ColumnLastVisibleVerse(int column);
+
 
     /// <summary>請閱讀畫面把第 column 欄換到某一卷某一章，並把某一節捲進視野；同一章只捲動，不重讀。</summary>
     void ShowFromSpeech(int column, BibleBook book, int chapter, int verse);

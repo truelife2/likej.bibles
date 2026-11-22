@@ -137,9 +137,14 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Button Content="試聽" Style="{StaticResource QuietButton}" HorizontalAlignment="Left"
-                    Click="OnPreviewClick" IsEnabled="{Binding IsAvailable}"
-                    AutomationProperties.Name="試聽朗讀語音" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button Content="試聽中文" Style="{StaticResource QuietButton}"
+                        Click="OnPreviewChineseClick" IsEnabled="{Binding IsAvailable}"
+                        AutomationProperties.Name="試聽中文語音" />
+                <Button Content="試聽英文" Style="{StaticResource QuietButton}" Margin="8,0,0,0"
+                        Click="OnPreviewEnglishClick" IsEnabled="{Binding IsAvailable}"
+                        AutomationProperties.Name="試聽英文語音" />
+            </StackPanel>
             <Button Content="關閉" Style="{StaticResource QuietButton}" HorizontalAlignment="Right"
                     Click="OnCloseClick" AutomationProperties.Name="關閉朗讀設定" />
         </Grid>
