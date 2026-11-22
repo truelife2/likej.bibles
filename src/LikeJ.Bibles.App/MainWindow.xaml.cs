@@ -96,10 +96,9 @@ public partial class MainWindow : Window
                 _viewModel.SetMarkLevelVisible(level - 1, !hidden.Contains(level));
         }
 
-        // 設計審核截圖用：LIKEJ_BIBLES_SPEECH=1 一開就展開朗讀列（不自動發聲）；
-        // =play 額外從指定欄（SPEECH_COLUMN）的指定節（SPEECH_VERSE）開始朗讀，用來驗證高亮與換節。
+        // 設計審核截圖用：LIKEJ_BIBLES_SPEECH=play 直接從指定欄（SPEECH_COLUMN）
+        // 的指定節（SPEECH_VERSE）開始朗讀，用來驗證高亮與換節；選單本身不佔版面。
         var speechMode = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH");
-        if (speechMode is "1" or "play") _viewModel.ReadAloud.OpenBar();
         if (speechMode == "play")
         {
             var speechColumn = int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_COLUMN"), out var column)
@@ -235,9 +234,50 @@ public partial class MainWindow : Window
 
     // ── 朗讀（TTS） ───────────────────────────────────────────
 
-    private void OnSpeechPanelClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.ToggleBar();
+    private void OnSpeechPanelClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
 
-    private void OnSpeechCloseClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.CloseBar();
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>選單每次打開都重算：狀態文字、播放／暫停字樣、哪些項目可以按，都跟當下一致。</summary>
+    private void OnSpeechMenuOpened(object sender, RoutedEventArgs e)
+    {
+        var speech = _viewModel.ReadAloud;
+
+        SpeechStatusItem.Header = speech.MenuStatusText;
+        SpeechPlayPauseItem.Header = speech.IsActive ? speech.PlayPauseText : "開始朗讀（第 1 欄）";
+        SpeechPlayPauseItem.IsEnabled = speech.IsAvailable;
+        SpeechStopItem.IsEnabled = speech.IsActive;
+        SpeechPreviousItem.IsEnabled = speech.IsActive;
+        SpeechNextItem.IsEnabled = speech.IsActive;
+
+        // 欄位可能隨模式增減，每次打開重建成「第 N 欄：譯本名」。
+        SpeechColumnItem.Items.Clear();
+        var columns = _viewModel.Columns;
+        SpeechColumnItem.Visibility = columns.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        SpeechColumnItem.IsEnabled = speech.IsAvailable;
+        for (var index = 0; index < columns.Count; index++)
+        {
+            var item = new MenuItem
+            {
+                Header = $"第 {index + 1} 欄：{columns[index].Version.Name}",
+                Style = (Style)FindResource("VerseMenuItem"),
+                Tag = index,
+                IsEnabled = speech.IsAvailable,
+            };
+            item.Click += OnSpeechColumnItemClick;
+            SpeechColumnItem.Items.Add(item);
+        }
+    }
+
+    private void OnSpeechColumnItemClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: int column }) _viewModel.SpeakColumnChapter(column);
+    }
 
     private void OnSpeechPlayPauseClick(object sender, RoutedEventArgs e) =>
         _viewModel.ReadAloud.TogglePlay(0, _viewModel.SpeechStartVerse(0));

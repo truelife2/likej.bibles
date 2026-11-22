@@ -33,7 +33,6 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     private bool _headingPending;
     private bool _singleVerse;
     private SpeechState _state;
-    private bool _isBarOpen;
     private bool _disposed;
 
     public SpeechViewModel(ISpeechContext context, SpeechPreferences preferences)
@@ -122,15 +121,24 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    public bool IsBarOpen
+    /// <summary>頂列那顆按鈕：不開工具列，直接告訴使用者現在是在念、還是暫停。</summary>
+    public string ButtonText => _state switch
     {
-        get => _isBarOpen;
-        private set => Set(ref _isBarOpen, value);
-    }
+        SpeechState.Speaking => "朗讀中",
+        SpeechState.Paused => "已暫停",
+        _ => "朗讀",
+    };
 
-    public string ButtonText => IsBarOpen ? "收起朗讀" : "朗讀";
+    public string ButtonTip => IsActive
+        ? (HintText.Length > 0 ? $"{StatusText}\n{HintText}" : StatusText)
+        : "朗讀聖經：按一下開啟朗讀選單";
 
-    public string ButtonTip => IsBarOpen ? "收起朗讀列（不停止發聲）" : "用 Windows 語音朗讀這一章";
+    /// <summary>選單第一行的狀態；沒有語音時直接說怎麼裝，不讓人對著灰掉的按鈕猜。</summary>
+    public string MenuStatusText => !IsAvailable
+        ? "沒有可用語音。請到 Windows 設定安裝中文語音。"
+        : _state == SpeechState.Idle || _book is null || CurrentVerse <= 0
+            ? "尚未開始朗讀。"
+            : StatusText;
 
     // ── 語音 ─────────────────────────────────────────────────
 
@@ -145,6 +153,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
             Preferences.VoiceName = value.Name;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HintText));
+            OnPropertyChanged(nameof(ButtonTip));
 
             // 換語音時若正在念，直接從這一節重念，讓使用者馬上聽到差別。
             if (IsActive) RestartCurrent();
@@ -154,13 +163,6 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     public string VoiceSummary => SelectedVoice?.DisplayName ?? "（沒有語音）";
 
     // ── 對外操作 ─────────────────────────────────────────────
-
-    public void ToggleBar() => IsBarOpen = !IsBarOpen;
-
-    public void OpenBar() => IsBarOpen = true;
-
-    /// <summary>收起朗讀列不停止發聲：可以一邊聽、一邊看經文。</summary>
-    public void CloseBar() => IsBarOpen = false;
 
     public void TogglePlay(int column, int fromVerse = 0)
     {
@@ -187,7 +189,6 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
 
         ActiveColumn = column;
         _state = SpeechState.Speaking;
-        IsBarOpen = true;
         RaiseState();
         SpeakCurrent();
     }
@@ -204,7 +205,6 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
 
         ActiveColumn = column;
         _state = SpeechState.Speaking;
-        IsBarOpen = true;
         RaiseState();
         SpeakCurrent();
     }
@@ -486,6 +486,9 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CurrentVerse));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(HintText));
+        OnPropertyChanged(nameof(MenuStatusText));
+        OnPropertyChanged(nameof(ButtonText));
+        OnPropertyChanged(nameof(ButtonTip));
     }
 
     public void Dispose()

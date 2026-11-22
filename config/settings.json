@@ -1,9 +1,9 @@
 {
-  "Reference": "約翰福音 13",
-  "LeftVersion": "rcuv1",
-  "RightVersion": "recover",
-  "IsComparing": true,
-  "Mode": "compare",
+  "Reference": "以諾一書 1",
+  "LeftVersion": "enoch_zh",
+  "RightVersion": "cunp1",
+  "IsComparing": false,
+  "Mode": "free",
   "RightReference": "約翰福音 13",
   "FontSize": 25,
   "FontFamily": "serif",
@@ -25,10 +25,7 @@
         "rcuv",
         "rcuv"
       ],
-      "Verses": [
-        1,
-        1
-      ]
+      "Verses": null
     },
     {
       "Reference": "以賽亞書 45",
@@ -44,25 +41,26 @@
         "recover"
       ],
       "Verses": [
-        14
+        1
       ]
     },
     {
-      "Reference": "約翰福音 13",
-      "LeftVersion": "rcuv1",
-      "RightVersion": "recover",
-      "Mode": "compare",
+      "Reference": "以諾一書 1",
+      "LeftVersion": "enoch_zh",
+      "RightVersion": "cunp1",
+      "Mode": "free",
       "RightReference": "約翰福音 13",
       "ColumnCount": 2,
       "References": [
-        "約翰福音 13",
+        "以諾一書 1",
         "約翰福音 13"
       ],
       "Versions": [
-        "rcuv1",
-        "recover"
+        "enoch_zh",
+        "cunp1"
       ],
       "Verses": [
+        1,
         1
       ]
     }
@@ -169,11 +167,11 @@
     "隱藏",
     "盼望"
   ],
-  "SearchVersion": "rcuv1",
+  "SearchVersion": "deuterocanon_zh",
   "SpeechVoice": "Microsoft Yating",
   "SpeechRate": 0,
   "SpeechVolume": 100,
   "SpeechAutoAdvance": false,
   "SpeechReadVerseNumbers": false,
-  "SpeechReadChapterHeading": true
+  "SpeechReadChapterHeading": false
 }

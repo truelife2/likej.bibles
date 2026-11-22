@@ -107,9 +107,10 @@ Idle ──播放──► Speaking ──暫停──► Paused
 
 ## 介面
 
-- 頂列「查詢」「標記」旁多一顆安靜的「朗讀」：點一下展開朗讀列（再點收起；收起不停止發聲）。
-- 朗讀列放在顯示設定列上方、預設 `Collapsed`，所以平常不佔經文高度。
-  內容由左而右：播放／暫停、停止、上一節、下一節、目前位置（含譯本名）、朗讀設定、收起。
+- 頂列「查詢」「標記」旁多一顆安靜的「朗讀」：按一下開選單，不設常駐工具列，
+  閱讀區不多佔高度。按鈕文字隨狀態變成「朗讀中／已暫停」。
+- 選單第一行是現況（書名、章、節、譯本），下面是播放／暫停（閒置時「開始朗讀」）、停止、
+  上一節、下一節、多欄時的「從指定欄朗讀」子選單、朗讀設定。禁用狀態由 `SpeechViewModel` 決定。
 - **指定欄**：每一欄的譯本列右端都有一顆小「朗讀」，用那一欄的譯本、從那一欄的這一章第一節開始。
   放在譯本列而不是卷章列，因為對照模式只有第 1 欄畫卷章列，其他欄也要有入口。
 - **指定章**：先用卷章列翻到要聽的章，再按那一欄的「朗讀」；自由對照每欄各自翻章。
@@ -141,9 +142,9 @@ portable\LikeJ.Bibles\
 
 - `SpokenTextTests`：`Number` 的邊界（10、11、20、101、110、1001、1010）、造字區與空白清理、
   章節開頭文案、範圍節。
-- `LIKEJ_BIBLES_SPEECH=1` 開程式就展開朗讀列，供 `screenshot.ps1` 截圖比對；
-  `=play` 額外開始朗讀（截圖模式會出聲），可用 `LIKEJ_BIBLES_SPEECH_COLUMN=0–3`、
-  `LIKEJ_BIBLES_SPEECH_VERSE=N` 指定欄與節，驗證只有那一欄高亮、自由對照各自換章。
+- `LIKEJ_BIBLES_SPEECH=play` 開程式就開始朗讀（截圖模式會出聲），供 `screenshot.ps1 -Speech`
+  與設計審核驗證高亮；可用 `LIKEJ_BIBLES_SPEECH_COLUMN=0–3`、`LIKEJ_BIBLES_SPEECH_VERSE=N`
+  指定欄與節，驗證只有那一欄高亮、自由對照各自換章。
 - 實機：`publish.ps1` 後從 `bin\LikeJ.Bibles.exe` 以 `Microsoft Hanhan Desktop` 念創世記，
   確認暫停／繼續／跳節／自動接續；再跑 `portable.ps1`，把 `portable\LikeJ.Bibles` 複製到別的位置啟動。
 - `LIKEJ_BIBLES_SPEECH_VOICE`、`LIKEJ_BIBLES_SPEECH_RATE` 可在驗收時覆寫，不動使用者的設定檔。

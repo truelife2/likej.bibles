@@ -54,8 +54,8 @@ if ($CloseSearch) { $env:LIKEJ_BIBLES_CLOSE_SEARCH = '1' }
 if ($Select -ne '') { $env:LIKEJ_BIBLES_SELECT = $Select }
 # Open the mark panel before capturing; HideLevels unchecks those levels first.
 if ($MarkPanel) { $env:LIKEJ_BIBLES_MARK_PANEL = '1' }
-# Expand the read-aloud bar before capturing (does not start speaking).
-if ($Speech) { $env:LIKEJ_BIBLES_SPEECH = '1' }
+# Start reading aloud before capturing (highlights the spoken verse).
+if ($Speech) { $env:LIKEJ_BIBLES_SPEECH = 'play' }
 if ($HideLevels -ne '') { $env:LIKEJ_BIBLES_HIDE_LEVELS = $HideLevels }
 # Always start from an empty settings file so a review image does not depend on
 # whatever tabs the last session left behind (screenshot mode never writes settings).
