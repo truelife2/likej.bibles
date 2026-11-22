@@ -1,10 +1,10 @@
 {
-  "Reference": "詩篇 91",
-  "LeftVersion": "rcuv",
-  "RightVersion": "rcuv",
-  "IsComparing": false,
-  "Mode": "free",
-  "RightReference": "詩篇 23",
+  "Reference": "約翰福音 13",
+  "LeftVersion": "rcuv1",
+  "RightVersion": "recover",
+  "IsComparing": true,
+  "Mode": "compare",
+  "RightReference": "約翰福音 13",
   "FontSize": 25,
   "FontFamily": "serif",
   "Bold": false,
@@ -32,7 +32,7 @@
     },
     {
       "Reference": "以賽亞書 45",
-      "LeftVersion": "rcuv",
+      "LeftVersion": "recover",
       "RightVersion": "tcv2019",
       "Mode": "compare",
       "RightReference": null,
@@ -41,9 +41,11 @@
         "以賽亞書 45"
       ],
       "Versions": [
-        "rcuv"
+        "recover"
       ],
-      "Verses": null
+      "Verses": [
+        14
+      ]
     },
     {
       "Reference": "約翰福音 13",
@@ -60,10 +62,12 @@
         "rcuv1",
         "recover"
       ],
-      "Verses": null
+      "Verses": [
+        1
+      ]
     }
   ],
-  "ActiveTab": 0,
+  "ActiveTab": 2,
   "Height": 851,
   "Left": 407,
   "Top": 150,
@@ -165,5 +169,11 @@
     "隱藏",
     "盼望"
   ],
-  "SearchVersion": "rcuv1"
+  "SearchVersion": "rcuv1",
+  "SpeechVoice": "Microsoft Yating",
+  "SpeechRate": 0,
+  "SpeechVolume": 100,
+  "SpeechAutoAdvance": false,
+  "SpeechReadVerseNumbers": false,
+  "SpeechReadChapterHeading": true
 }

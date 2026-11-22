@@ -113,6 +113,15 @@
                                              剪下／複製／貼上選單，右鍵才會出現我們的項目（第三十七輪）。 -->
                                         <controls:SelectableVerse.ContextMenu>
                                             <ContextMenu Style="{StaticResource VerseMenu}">
+                                                <MenuItem Header="朗讀這一節" CommandParameter="speakOne"
+                                                          Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnSpeakVerseClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <MenuItem Header="從這一節朗讀" CommandParameter="speakFrom"
+                                                          Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnSpeakVerseClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <Separator Style="{StaticResource VerseMenuSeparator}" />
                                                 <MenuItem Header="複製選取的段落（含章節）" CommandParameter="selection"
                                                           Style="{StaticResource VerseMenuItem}"
                                                           Click="OnCopySelectionClick"
@@ -227,6 +236,15 @@
                         <!-- 選單掛在 RichTextBox 本身（理由同對照模式）：有 ContextMenu 就不會開內建的剪下／複製選單。 -->
                         <controls:SelectableVerse.ContextMenu>
                             <ContextMenu Style="{StaticResource VerseMenu}">
+                                <MenuItem Header="朗讀這一節" CommandParameter="speakOne"
+                                          Style="{StaticResource VerseMenuItem}"
+                                          Click="OnSpeakVerseClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <MenuItem Header="從這一節朗讀" CommandParameter="speakFrom"
+                                          Style="{StaticResource VerseMenuItem}"
+                                          Click="OnSpeakVerseClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <Separator Style="{StaticResource VerseMenuSeparator}" />
                                 <MenuItem Header="複製選取的段落（含章節）" CommandParameter="selection"
                                           Style="{StaticResource VerseMenuItem}"
                                           Click="OnCopySelectionClick" />
@@ -667,15 +685,30 @@
                                          放右端是為了不動下拉的文字起點：這一列的透明 ToggleButton
                                          撐滿整條，× 疊在上面時仍點得到。 -->
                                     <Grid>
-                                    <ComboBox Style="{StaticResource VersionPicker}"
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0" Style="{StaticResource VersionPicker}"
                                               ItemsSource="{Binding AvailableVersions}"
                                               DisplayMemberPath="Name"
                                               SelectedItem="{Binding Version, Mode=TwoWay}"
                                               AutomationProperties.AutomationId="{Binding PickerAutomationId}"
                                               AutomationProperties.Name="譯本" ToolTip="譯本" />
 
-                                    <Button Content="×" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                            Margin="0,0,2,0"
+                                    <!-- 每一欄都能單獨朗讀：用這一欄的譯本，從這一欄的這一章第一節開始。
+                                         放在譯本列而不是卷章列——對照模式只有第 1 欄畫卷章列，其他欄也要有入口。 -->
+                                    <Button Grid.Column="1" Content="朗讀" Style="{StaticResource QuietButton}"
+                                            Margin="4,0,0,0" Padding="4,0" MinWidth="0" MinHeight="0"
+                                            VerticalAlignment="Center"
+                                            Click="OnColumnSpeakClick"
+                                            IsEnabled="{Binding DataContext.ReadAloud.IsAvailable, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            AutomationProperties.Name="朗讀這一欄的這一章"
+                                            ToolTip="從這一欄的這一章第一節開始朗讀" />
+
+                                    <Button Grid.Column="2" Content="×" VerticalAlignment="Center"
+                                            Margin="4,0,2,0"
                                             Click="OnRemoveColumnClick"
                                             AutomationProperties.AutomationId="{Binding RemoveAutomationId}"
                                             AutomationProperties.Name="移除這一欄"

@@ -9,7 +9,7 @@
 |---|---|---|
 | 引擎 | `System.Speech`（SAPI 5） | Windows 內建、離線、單檔發佈沒有額外資料檔；語音清單跟著各台電腦的 Windows 走 |
 | 套件 | `System.Speech` 10.0.15（App 專案） | 與 `net10.0-windows` 同版本線；只放 App，Core 不碰語音 |
-| 朗讀範圍 | 一次一章，逐節念 | 一節念完才排下一節，暫停／跳節／高亮都能對到「現在這一節」 |
+| 朗讀範圍 | 以欄為單位：一次唸那一欄的一章，逐節念；可指定欄、章、節 | 一節念完才排下一節，暫停／跳節／高亮都能對到「現在這一節」；不同譯本可以各自朗讀 |
 | 預設語音 | 優先 `zh-TW`，沒有才用第一個可用語音 | 正體中文介面；英文譯本由使用者在設定裡換英文語音 |
 | 接續 | 章末自動接下一章（可關） | 長篇閱讀不用一直按；跨卷照 `BibleBooks.Next` 的規則，次經不跨作品 |
 | 設定存放 | `config\settings.json` 的扁平欄位 | 與其他閱讀偏好同一套存檔、同一套搬移方式 |
@@ -50,10 +50,10 @@ App 內的界線：
 ## 資料流
 
 ```
-MainViewModel（目前卷章、第一欄譯本）
-        │  ISpeechContext：LoadChapter / ShowFromSpeech / HighlightSpokenVerse
+MainViewModel（各欄目前卷章與譯本）
+        │  ISpeechContext：ColumnBook / VersionCodeFor / ShowFromSpeech / HighlightSpokenVerse
         ▼
-SpeechViewModel ── SpokenText.Clean/ChapterHeading/VerseHeading ──► BibleSpeaker
+SpeechViewModel（記住正在唸第幾欄） ── SpokenText.Clean/ChapterHeading/VerseHeading ──► BibleSpeaker
         │                                                        （SpeechSynthesizer.SpeakAsync）
         │ VerseChanged(節號)
         ▼
@@ -66,7 +66,8 @@ MainWindow.ScrollToVerse            ──► 把目前念到的那一節捲進�
 
 ## 朗讀文字規則
 
-1. **一章一串**：使用第一欄目前的譯本讀整章。換譯本再按播放就用新譯本。
+1. **一欄一串**：用正在朗讀那一欄的譯本讀那一欄的章節。對照模式各欄共用卷章、各自譯本；
+   自由對照時每欄有自己的卷章。換譯本再按播放就用新譯本。
 2. **章開頭**（可關）：「創世記，第一章。」章號用中文數字，SAPI 的華語語音念阿拉伯數字容易斷錯。
 3. **節號**（可關）：單節「第三節。」；範圍節（台語版 `5-15`）念「第五到十五節。」，整段只念一次。
 4. **標題節跳過**：詩篇等第 0 節是標題，不算經文，不排進朗讀。
@@ -108,11 +109,17 @@ Idle ──播放──► Speaking ──暫停──► Paused
 
 - 頂列「查詢」「標記」旁多一顆安靜的「朗讀」：點一下展開朗讀列（再點收起；收起不停止發聲）。
 - 朗讀列放在顯示設定列上方、預設 `Collapsed`，所以平常不佔經文高度。
-  內容由左而右：播放／暫停、停止、上一節、下一節、目前位置、朗讀設定、收起。
-- 正在念的那一節：淡暖底＋節號轉磚紅。不加左框線、不加列高，避免整頁跳動。
+  內容由左而右：播放／暫停、停止、上一節、下一節、目前位置（含譯本名）、朗讀設定、收起。
+- **指定欄**：每一欄的譯本列右端都有一顆小「朗讀」，用那一欄的譯本、從那一欄的這一章第一節開始。
+  放在譯本列而不是卷章列，因為對照模式只有第 1 欄畫卷章列，其他欄也要有入口。
+- **指定章**：先用卷章列翻到要聽的章，再按那一欄的「朗讀」；自由對照每欄各自翻章。
+- **指定節**：經文右鍵選單最上面是「只朗讀第 N 節」與「從第 N 節開始朗讀」；
+  前者念完這一節就停，後者一路念到章末（可再接續下一章）。範圍節（5–15）整段算一節。
+- 正在念的那一節：只標**正在朗讀的那一欄**，淡暖底＋節號轉磚紅。不加左框線、不加列高，避免整頁跳動。
+  狀態列同時寫出譯本名，四欄並排時也看得出是哪一欄在念。
 - 朗讀設定是一個獨立小視窗（`ShowDialog`，Owner 主視窗）：
   語音下拉、語速、音量、三個開關、試聽、關閉。沒有安裝任何語音時顯示說明，不讓程式開不起來。
-- 鍵盤：焦點不在文字框／經文時，空白鍵切換播放／暫停。
+- 鍵盤：焦點不在文字框／經文時，空白鍵切換播放／暫停（從第 1 欄目前位置）。
 
 ## 可攜性
 
@@ -135,7 +142,8 @@ portable\LikeJ.Bibles\
 - `SpokenTextTests`：`Number` 的邊界（10、11、20、101、110、1001、1010）、造字區與空白清理、
   章節開頭文案、範圍節。
 - `LIKEJ_BIBLES_SPEECH=1` 開程式就展開朗讀列，供 `screenshot.ps1` 截圖比對；
-  `=play` 額外從章首開始朗讀（截圖模式會出聲），用來驗證高亮與換節。
+  `=play` 額外開始朗讀（截圖模式會出聲），可用 `LIKEJ_BIBLES_SPEECH_COLUMN=0–3`、
+  `LIKEJ_BIBLES_SPEECH_VERSE=N` 指定欄與節，驗證只有那一欄高亮、自由對照各自換章。
 - 實機：`publish.ps1` 後從 `bin\LikeJ.Bibles.exe` 以 `Microsoft Hanhan Desktop` 念創世記，
   確認暫停／繼續／跳節／自動接續；再跑 `portable.ps1`，把 `portable\LikeJ.Bibles` 複製到別的位置啟動。
 - `LIKEJ_BIBLES_SPEECH_VOICE`、`LIKEJ_BIBLES_SPEECH_RATE` 可在驗收時覆寫，不動使用者的設定檔。

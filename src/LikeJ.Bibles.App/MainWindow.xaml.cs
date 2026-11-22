@@ -97,13 +97,20 @@ public partial class MainWindow : Window
         }
 
         // 設計審核截圖用：LIKEJ_BIBLES_SPEECH=1 一開就展開朗讀列（不自動發聲）；
-        // =play 額外從章首開始朗讀，用來驗證高亮與換節（截圖模式會真的出聲）。
+        // =play 額外從指定欄（SPEECH_COLUMN）的指定節（SPEECH_VERSE）開始朗讀，用來驗證高亮與換節。
         var speechMode = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH");
         if (speechMode is "1" or "play") _viewModel.ReadAloud.OpenBar();
         if (speechMode == "play")
+        {
+            var speechColumn = int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_COLUMN"), out var column)
+                ? Math.Clamp(column, 0, 3)
+                : 0;
+            var speechVerse = int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_VERSE"), out var verse) ? verse : 0;
+
             Dispatcher.BeginInvoke(
-                new Action(() => _viewModel.ReadAloud.Start(0)),
+                new Action(() => _viewModel.ReadAloud.StartAt(speechColumn, speechVerse)),
                 DispatcherPriority.Loaded);
+        }
 
         // 設計審核截圖用：LIKEJ_BIBLES_SELECT=5,6 一開就把第 1 欄這幾節選取起來，
         // 方便比對「選取底色」這種只有選取時才看得到的樣式。
@@ -233,7 +240,28 @@ public partial class MainWindow : Window
     private void OnSpeechCloseClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.CloseBar();
 
     private void OnSpeechPlayPauseClick(object sender, RoutedEventArgs e) =>
-        _viewModel.ReadAloud.TogglePlay(_viewModel.SpeechStartVerse);
+        _viewModel.ReadAloud.TogglePlay(0, _viewModel.SpeechStartVerse(0));
+
+    /// <summary>欄位標頭的「朗讀」：從那一欄這一章的第一節開始念。</summary>
+    private void OnColumnSpeakClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SpeakColumnChapter(ColumnIndex(sender));
+
+    /// <summary>右鍵某一節：只念這一節，或從這一節一路念到章末。</summary>
+    private void OnSpeakVerseClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem item) return;
+
+        var (column, label) = item.Tag switch
+        {
+            VerseCell cell => (cell.Column, cell.Label),
+            VerseColumn free when item.DataContext is VerseLine line => (free.Index, line.Label),
+            _ => (-1, string.Empty),
+        };
+
+        if (column < 0) return;
+
+        _viewModel.SpeakVerse(column, label, item.CommandParameter as string == "speakOne");
+    }
 
     private void OnSpeechStopClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.Stop();
 
@@ -497,7 +525,12 @@ public partial class MainWindow : Window
         // 對照模式右鍵在某一節上，選單就寫出那一節的節號；自由對照那一欄沒有單一節號，維持「這一節」。
         // 用 sender（掛選單的那個 Border）取節號：ContextMenuOpening 發生的當下 menu.PlacementTarget 還是 null，
         // 拿它會永遠得到「這一節」。
-        var label = (sender as FrameworkElement)?.Tag is VerseCell cell ? cell.Label : null;
+        var label = (sender as FrameworkElement)?.DataContext switch
+        {
+            VerseCell cell => cell.Label,
+            VerseLine line => line.Label,
+            _ => null,
+        };
 
         // 分類名稱可能改過，每次打開都依目前的 20 類重建子選單。
         PopulateMarkMenu(menu, "verseMarkMenu", VerseMarkMenu);
@@ -536,6 +569,14 @@ public partial class MainWindow : Window
                     break;
                 case "clear":
                     item.IsEnabled = count > 0;
+                    break;
+                case "speakOne" when label is { Length: > 0 }:
+                    item.Header = $"只朗讀第 {label} 節";
+                    item.IsEnabled = _viewModel.ReadAloud.IsAvailable;
+                    break;
+                case "speakFrom" when label is { Length: > 0 }:
+                    item.Header = $"從第 {label} 節開始朗讀";
+                    item.IsEnabled = _viewModel.ReadAloud.IsAvailable;
                     break;
                 case "verse" when label is { Length: > 0 }:
                     item.Header = $"複製第 {label} 節（經文）";
@@ -1639,7 +1680,7 @@ public partial class MainWindow : Window
             && !_viewModel.IsIndexOpen
             && !_viewModel.IsMarkPanelOpen)
         {
-            _viewModel.ReadAloud.TogglePlay(_viewModel.SpeechStartVerse);
+            _viewModel.ReadAloud.TogglePlay(0, _viewModel.SpeechStartVerse(0));
             e.Handled = true;
             return;
         }

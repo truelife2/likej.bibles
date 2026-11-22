@@ -14,7 +14,7 @@ public enum SpeechState
 }
 
 /// <summary>
-/// 朗讀的佇列與狀態機：一次念一章、逐節前進，章末可自動接下一章。
+/// 朗讀的佇列與狀態機：以「欄」為單位，一次念那一欄的一章、逐節前進，章末可自動接下一章。
 /// SAPI 的事件在背景執行緒，這裡一律撥回 UI 執行緒；手動跳節會遞增 generation，
 /// 讓舊的「念完了」回呼失效，不會多跳一節。
 /// </summary>
@@ -27,9 +27,11 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     private readonly List<BibleVerse> _verses = [];
     private BibleBook? _book;
     private int _chapter;
+    private int _column;
     private int _index = -1;
     private int _generation;
     private bool _headingPending;
+    private bool _singleVerse;
     private SpeechState _state;
     private bool _isBarOpen;
     private bool _disposed;
@@ -79,16 +81,25 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     public int CurrentVerse =>
         _index >= 0 && _index < _verses.Count ? _verses[_index].Start : 0;
 
+    /// <summary>目前朗讀的是哪一欄（0–3）；面板上的狀態與高亮都跟著它。</summary>
+    public int ActiveColumn
+    {
+        get => _column;
+        private set => Set(ref _column, value);
+    }
+
     public string StatusText
     {
         get
         {
             if (_state == SpeechState.Idle || _book is null || CurrentVerse <= 0)
-                return "按「播放」從目前這一章開始朗讀。";
+                return "按「播放」從目前這一欄的這一章開始朗讀。";
 
             var verse = _verses[_index];
             var range = verse.End > verse.Start ? $"第 {verse.Start}–{verse.End} 節" : $"第 {verse.Start} 節";
             var position = $"{_book.Name} 第 {_chapter} 章 {range}";
+            var version = _context.VersionNameFor(_column);
+            if (version.Length > 0) position += $"｜{version}";
             return _state == SpeechState.Paused ? $"已暫停：{position}" : position;
         }
     }
@@ -101,11 +112,12 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
             if (!IsAvailable) return "沒有可用語音";
 
             var voice = SelectedVoice;
-            var english = string.Equals(_context.SpeechVersionCode, "kjv", StringComparison.OrdinalIgnoreCase);
+            var version = _context.VersionCodeFor(_column);
+            var english = string.Equals(version, "kjv", StringComparison.OrdinalIgnoreCase);
 
             if (english && voice is { IsChinese: true }) return "英文譯本建議換成英文語音";
             if (!english && voice is { IsChinese: false }) return "中文譯本建議換成中文語音";
-            if (!english && _context.SpeechVersionCode is "ttvhl2021" or "tghg") return "台語譯本沒有專用語音，讀音以華語為準";
+            if (!english && version is "ttvhl2021" or "tghg") return "台語譯本沒有專用語音，讀音以華語為準";
             return string.Empty;
         }
     }
@@ -150,7 +162,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>收起朗讀列不停止發聲：可以一邊聽、一邊看經文。</summary>
     public void CloseBar() => IsBarOpen = false;
 
-    public void TogglePlay(int fromVerse = 0)
+    public void TogglePlay(int column, int fromVerse = 0)
     {
         switch (_state)
         {
@@ -161,17 +173,36 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
                 Resume();
                 break;
             default:
-                Start(fromVerse);
+                Start(column, fromVerse);
                 break;
         }
     }
 
-    public void Start(int fromVerse = 0)
+    /// <summary>從第 column 欄這一章的 fromVerse 開始朗讀；0＝章首。</summary>
+    public void Start(int column, int fromVerse = 0)
     {
         if (!IsAvailable) return;
 
-        if (!LoadCurrentChapter(fromVerse)) return;
+        if (!LoadCurrentChapter(column, fromVerse, singleVerse: false)) return;
 
+        ActiveColumn = column;
+        _state = SpeechState.Speaking;
+        IsBarOpen = true;
+        RaiseState();
+        SpeakCurrent();
+    }
+
+    /// <summary>
+    /// 從某一欄的某一節開始朗讀。singleVerse＝只念這一節（右鍵「朗讀這一節」），
+    /// 否則一路念到章末（「從這一節朗讀」）。章節位置由閱讀畫面那一欄決定。
+    /// </summary>
+    public void StartAt(int column, int fromVerse, bool singleVerse = false)
+    {
+        if (!IsAvailable) return;
+
+        if (!LoadCurrentChapter(column, fromVerse, singleVerse)) return;
+
+        ActiveColumn = column;
         _state = SpeechState.Speaking;
         IsBarOpen = true;
         RaiseState();
@@ -218,8 +249,10 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         _index = -1;
         _book = null;
         _chapter = 0;
+        _singleVerse = false;
 
-        _context.HighlightSpokenVerse(0);
+        _context.HighlightSpokenVerse(_column, 0);
+        _column = 0;
         RaiseState();
     }
 
@@ -228,13 +261,14 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     {
         if (_state == SpeechState.Idle)
         {
-            Start(_context.PreferredStartVerse);
+            Start(_column, _context.PreferredStartVerse(_column));
             return;
         }
 
         _speaker.Stop();
         _generation++;
         _headingPending = false;
+        _singleVerse = false;
 
         if (_index + 1 < _verses.Count)
         {
@@ -259,13 +293,14 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     {
         if (_state == SpeechState.Idle)
         {
-            Start(_context.PreferredStartVerse);
+            Start(_column, _context.PreferredStartVerse(_column));
             return;
         }
 
         _speaker.Stop();
         _generation++;
         _headingPending = false;
+        _singleVerse = false;
 
         if (_index > 0)
         {
@@ -316,12 +351,14 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
 
     // ── 內部 ─────────────────────────────────────────────────
 
-    private bool LoadCurrentChapter(int fromVerse)
+    private bool LoadCurrentChapter(int column, int fromVerse, bool singleVerse)
     {
-        var book = _context.CurrentBook;
-        var chapter = _context.CurrentChapter;
+        var book = _context.ColumnBook(column);
+        var chapter = _context.ColumnChapter(column);
         if (book is null || chapter <= 0) return false;
 
+        _column = column;
+        _singleVerse = singleVerse;
         return LoadChapter(book, chapter, fromVerse);
     }
 
@@ -332,7 +369,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         if (repository is null) return false;
 
         var verses = repository
-            .LoadChapter(_context.SpeechVersionCode, book, chapter)?
+            .LoadChapter(_context.VersionCodeFor(_column), book, chapter)?
             .Verses
             .Where(verse => verse.Start > 0 && SpokenText.Clean(verse.Text).Length > 0)
             .ToList();
@@ -365,8 +402,8 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         _headingPending = false;
 
         // 先讓畫面換章／捲到這一節，再發聲；慢的機器才不會聲音先到、畫面還停在上一章。
-        _context.ShowFromSpeech(_book, _chapter, verse.Start);
-        _context.HighlightSpokenVerse(verse.Start);
+        _context.ShowFromSpeech(_column, _book, _chapter, verse.Start);
+        _context.HighlightSpokenVerse(_column, verse.Start);
 
         _generation++;
         if (!_speaker.Speak(text, Preferences.VoiceName, Preferences.Rate, Preferences.Volume))
@@ -396,6 +433,13 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
     private void Advance()
     {
         if (_state != SpeechState.Speaking) return;
+
+        // 「只朗讀這一節」：念完就停，不自動接下去。
+        if (_singleVerse)
+        {
+            Stop();
+            return;
+        }
 
         if (_index + 1 < _verses.Count)
         {
@@ -438,6 +482,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(IsSpeaking));
         OnPropertyChanged(nameof(IsPaused));
         OnPropertyChanged(nameof(PlayPauseText));
+        OnPropertyChanged(nameof(ActiveColumn));
         OnPropertyChanged(nameof(CurrentVerse));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(HintText));

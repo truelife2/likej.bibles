@@ -2277,10 +2277,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
 
     // ── 各欄自己的位置（自由對照） ────────────────────────────
 
-    /// <summary>第 index 欄讀的卷；第 0 欄就是主參照。</summary>
-    private BibleBook? ColumnBook(int index) => index <= 0 ? _book : _freeBooks[index];
+    /// <summary>第 index 欄讀的卷；第 0 欄就是主參照。對照模式各欄共用卷章。</summary>
+    private BibleBook? ColumnBook(int index) =>
+        index <= 0 || _mode != ReadingMode.Free ? _book : _freeBooks[index];
 
-    private int ColumnChapter(int index) => index <= 0 ? _chapter : _freeChapters[index];
+    /// <summary>第 index 欄讀的章；對照模式各欄共用卷章。</summary>
+    private int ColumnChapter(int index) =>
+        index <= 0 || _mode != ReadingMode.Free ? _chapter : _freeChapters[index];
 
     /// <summary>某一欄翻章；對照時只有第 1 欄有卷章列（各欄共用位置），自由對照每欄各自翻。</summary>
     public void StepColumnChapter(int index, int delta)
@@ -2939,37 +2942,78 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
 
     // ── 朗讀（TTS） ───────────────────────────────────────────
 
-    /// <summary>按「播放」時的起點：有整節選取就從第一欄選取的第一節開始，否則從章首。</summary>
-    public int SpeechStartVerse =>
-        _selectedVerses.TryGetValue(0, out var selected) && selected.Count > 0 ? selected.Min : 0;
+    /// <summary>第 column 欄按「播放」時的起點：有整節選取就從選取的第一節開始，否則從章首。</summary>
+    public int SpeechStartVerse(int column) =>
+        _selectedVerses.TryGetValue(column, out var selected) && selected.Count > 0 ? selected.Min : 0;
+
+    /// <summary>從某一欄這一章的第一節開始朗讀（欄位標頭的「朗讀」）。</summary>
+    public void SpeakColumnChapter(int column) => ReadAloud.Start(column);
+
+    /// <summary>
+    /// 右鍵某一節的朗讀。singleVerse＝只念這一節；否則從這一節一路念到章末。
+    /// label 可能是「5」或範圍節「5–15」，都從起始節開始。
+    /// </summary>
+    public void SpeakVerse(int column, string label, bool singleVerse)
+    {
+        var verse = StartVerseOf(label);
+        if (verse <= 0) return;
+
+        ReadAloud.StartAt(column, verse, singleVerse);
+    }
+
+    private BibleVersion ColumnVersion(int column) =>
+        column >= 0 && column < _columns.Count ? _columns[column].Version : _leftVersion;
 
     BibleRepository? ISpeechContext.Repository => _repository;
 
-    BibleBook? ISpeechContext.CurrentBook => _book;
+    BibleBook? ISpeechContext.ColumnBook(int column) => ColumnBook(Math.Clamp(column, 0, 3));
 
-    int ISpeechContext.CurrentChapter => _chapter;
+    int ISpeechContext.ColumnChapter(int column) => ColumnChapter(Math.Clamp(column, 0, 3));
 
-    string ISpeechContext.SpeechVersionCode =>
-        _columns.Count > 0 ? _columns[0].Version.Code : _leftVersion.Code;
+    string ISpeechContext.VersionCodeFor(int column) => ColumnVersion(column).Code;
 
-    int ISpeechContext.PreferredStartVerse => SpeechStartVerse;
+    string ISpeechContext.VersionNameFor(int column) => ColumnVersion(column).Name;
 
-    void ISpeechContext.ShowFromSpeech(BibleBook book, int chapter, int verse)
+    int ISpeechContext.PreferredStartVerse(int column) => SpeechStartVerse(column);
+
+    void ISpeechContext.ShowFromSpeech(int column, BibleBook book, int chapter, int verse)
     {
-        // 同一章只捲動，不重讀；換章才真的換位置（自動接續時先改位置再 Reload，避免被誤停）。
-        if (_book == book && _chapter == chapter)
+        column = Math.Clamp(column, 0, Math.Max(0, _columns.Count - 1));
+
+        // 同一欄同一章只捲動，不重讀；換章才真的換位置（自動接續時先改位置再 Reload，避免被誤停）。
+        if (ColumnBook(column) == book && ColumnChapter(column) == chapter)
         {
-            VerseLocate?.Invoke(this, verse);
+            LocateInColumn(column, verse);
             return;
         }
 
         _speechNavigating = true;
         try
         {
-            _book = book;
-            _chapter = chapter;
-            _fromVerse = null;
-            _toVerse = null;
+            if (_mode == ReadingMode.Free)
+            {
+                if (column <= 0)
+                {
+                    _book = book;
+                    _chapter = chapter;
+                    _fromVerse = null;
+                    _toVerse = null;
+                }
+                else
+                {
+                    _freeBooks[column] = book;
+                    _freeChapters[column] = chapter;
+                }
+            }
+            else
+            {
+                // 對照模式各欄共用卷章：朗讀中的那一欄換章，所有欄一起過去。
+                _book = book;
+                _chapter = chapter;
+                _fromVerse = null;
+                _toVerse = null;
+            }
+
             Reload();
         }
         finally
@@ -2977,23 +3021,39 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             _speechNavigating = false;
         }
 
-        VerseLocate?.Invoke(this, verse);
+        LocateInColumn(column, verse);
     }
 
-    void ISpeechContext.HighlightSpokenVerse(int verse) => ApplySpeechHighlight(verse);
+    void ISpeechContext.HighlightSpokenVerse(int column, int verse) =>
+        ApplySpeechHighlight(column, verse);
+
+    private void LocateInColumn(int column, int verse)
+    {
+        if (_mode == ReadingMode.Free) ColumnVerseLocate?.Invoke(this, (column, verse));
+        else VerseLocate?.Invoke(this, verse);
+    }
 
     /// <summary>
-    /// 把朗讀中的那一節標起來：只標第一欄，範圍節（例如 5–15）整段都算。
+    /// 把朗讀中的那一節標起來：只標正在念的那一欄，範圍節（例如 5–15）整段都算。
     /// 換章重建列之後要重貼一次，所以每次先把所有列清掉再標。
     /// </summary>
-    private void ApplySpeechHighlight(int verse)
+    private void ApplySpeechHighlight(int column, int verse)
     {
         foreach (var cell in Rows.SelectMany(row => row.Cells))
-            cell.IsReadAloud = verse > 0 && cell.Column == 0 && CoversVerse(cell.Label, verse);
+            cell.IsReadAloud = verse > 0 && cell.Column == column && CoversVerse(cell.Label, verse);
 
-        foreach (var column in _columns)
-        foreach (var line in column.Lines)
-            line.IsReadAloud = verse > 0 && line.Column == 0 && CoversVerse(line.Label, verse);
+        foreach (var line in _columns.SelectMany(item => item.Lines))
+            line.IsReadAloud = verse > 0 && line.Column == column && CoversVerse(line.Label, verse);
+    }
+
+    /// <summary>節號字串（「3」或「5–15」）的起始節；看不懂就回 0。</summary>
+    private static int StartVerseOf(string label)
+    {
+        if (string.IsNullOrEmpty(label)) return 0;
+
+        var digits = 0;
+        while (digits < label.Length && char.IsDigit(label[digits])) digits++;
+        return digits > 0 && int.TryParse(label[..digits], out var start) ? start : 0;
     }
 
     /// <summary>節號字串（「3」或「5–15」）是否含這一節。</summary>
@@ -3228,7 +3288,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         ApplyMarks();
 
         // 朗讀中的那一節也要重新貼到新列上（自動換章時位置已先更新）。
-        ApplySpeechHighlight(ReadAloud.CurrentVerse);
+        ApplySpeechHighlight(ReadAloud.ActiveColumn, ReadAloud.CurrentVerse);
 
         ContentReset?.Invoke(this, keepPosition);
     }
