@@ -67,4 +67,34 @@ public class SpokenTextTests
         Assert.Equal("第三節。", SpokenText.AnnounceVerse(3, 3));
         Assert.Equal("第五到十五節。", SpokenText.AnnounceVerse(5, 15));
     }
+
+    [Fact]
+    public void English_headings_use_english_book_names()
+    {
+        Assert.Equal("Genesis, chapter 1.", SpokenText.AnnounceChapter(BibleBooks.All[0], 1, english: true));
+        Assert.Equal("Revelation, chapter 22.", SpokenText.AnnounceChapter(BibleBooks.All[65], 22, english: true));
+        Assert.Equal("Psalms, chapter 23.", SpokenText.AnnounceChapter(BibleBooks.All[18], 23, english: true));
+    }
+
+    [Fact]
+    public void English_verse_headings_handle_single_and_range()
+    {
+        Assert.Equal("Verse 3.", SpokenText.AnnounceVerse(3, 3, english: true));
+        Assert.Equal("Verses 5 to 15.", SpokenText.AnnounceVerse(5, 15, english: true));
+    }
+
+    [Fact]
+    public void Deuterocanon_books_have_english_names()
+    {
+        Assert.Equal("Enoch", SpokenText.EnglishBookName(BibleBooks.Deuterocanon[0]));
+        Assert.Equal("Jubilees", SpokenText.EnglishBookName(BibleBooks.Deuterocanon[1]));
+    }
+
+    [Theory]
+    [InlineData("起初，上帝創造天地。", true)]
+    [InlineData("In the beginning God created", false)]
+    [InlineData("第 1 節 verse", true)]
+    [InlineData("", false)]
+    public void ContainsChinese_detects_cjk_text(string text, bool expected) =>
+        Assert.Equal(expected, SpokenText.ContainsChinese(text));
 }

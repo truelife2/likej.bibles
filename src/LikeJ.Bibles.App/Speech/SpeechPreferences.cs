@@ -4,23 +4,84 @@ using System.Runtime.CompilerServices;
 namespace LikeJ.Bibles.App.Speech;
 
 /// <summary>
-/// 朗讀偏好：語音、語速、音量與三個開關。存進 settings.json 的扁平欄位，
-/// 換台電腦沒有同一個語音時由 <see cref="SpeechViewModel"/> 退回中文語音。
+/// 朗讀偏好：引擎、中英文各自的語音、語速、音量與三個開關。
+/// 存進 settings.json 的扁平欄位；本機語音換台電腦不一定有，找不到時由引擎退回中文語音。
+/// 中英文分開存，切換引擎時各自記住上次選的語音。
 /// </summary>
 public sealed class SpeechPreferences : INotifyPropertyChanged
 {
-    private string? _voiceName;
+    private SpeechEngine _engine = SpeechEngine.Local;
+    private string? _localChineseVoice;
+    private string? _localEnglishVoice;
+    private string? _edgeChineseVoice = "zh-TW-HsiaoChenNeural";
+    private string? _edgeEnglishVoice = "en-US-AriaNeural";
     private int _rate;
     private int _volume = 100;
     private bool _autoAdvance = true;
     private bool _readVerseNumbers = true;
     private bool _readChapterHeading = true;
 
-    /// <summary>SAPI 的 VoiceInfo.Name；null＝讓引擎挑（優先中文）。</summary>
-    public string? VoiceName
+    /// <summary>本機（離線）或 Edge（線上，需網路）。</summary>
+    public SpeechEngine Engine
     {
-        get => _voiceName;
-        set => Set(ref _voiceName, value);
+        get => _engine;
+        set
+        {
+            if (!Set(ref _engine, value)) return;
+
+            OnPropertyChanged(nameof(ChineseVoice));
+            OnPropertyChanged(nameof(EnglishVoice));
+        }
+    }
+
+    public string? LocalChineseVoice
+    {
+        get => _localChineseVoice;
+        set => Set(ref _localChineseVoice, value);
+    }
+
+    public string? LocalEnglishVoice
+    {
+        get => _localEnglishVoice;
+        set => Set(ref _localEnglishVoice, value);
+    }
+
+    public string? EdgeChineseVoice
+    {
+        get => _edgeChineseVoice;
+        set => Set(ref _edgeChineseVoice, value);
+    }
+
+    public string? EdgeEnglishVoice
+    {
+        get => _edgeEnglishVoice;
+        set => Set(ref _edgeEnglishVoice, value);
+    }
+
+    /// <summary>目前引擎的中文語音；null＝讓引擎挑第一個中文語音。</summary>
+    public string? ChineseVoice
+    {
+        get => Engine == SpeechEngine.Edge ? EdgeChineseVoice : LocalChineseVoice;
+        set
+        {
+            if (Engine == SpeechEngine.Edge) EdgeChineseVoice = value;
+            else LocalChineseVoice = value;
+
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>目前引擎的英文語音；null＝讓引擎挑第一個英文語音。</summary>
+    public string? EnglishVoice
+    {
+        get => Engine == SpeechEngine.Edge ? EdgeEnglishVoice : LocalEnglishVoice;
+        set
+        {
+            if (Engine == SpeechEngine.Edge) EdgeEnglishVoice = value;
+            else LocalEnglishVoice = value;
+
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>−10（最慢）～10（最快），0 是正常。</summary>
@@ -70,13 +131,17 @@ public sealed class SpeechPreferences : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
 
         field = value;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
         if (name == nameof(Rate)) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RateText)));
+        return true;
     }
+
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

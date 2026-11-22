@@ -104,8 +104,23 @@ public sealed record AppSettings
     /// <summary>上次查詢用的譯本代碼（例：rcuv）；換了會記住，不必每次重選。</summary>
     public string? SearchVersion { get; init; }
 
-    /// <summary>朗讀用的語音名稱（SAPI VoiceInfo.Name）；別台電腦沒有就自動退回中文語音。</summary>
+    /// <summary>舊版的朗讀語音名稱；新版改用下面各引擎／語言的欄位，讀取時遷移到本機中文語音。</summary>
     public string? SpeechVoice { get; init; }
+
+    /// <summary>朗讀引擎：local（本機，離線）或 edge（Edge 線上，需網路）。</summary>
+    public string? SpeechEngine { get; init; }
+
+    /// <summary>本機引擎的中文語音名稱。</summary>
+    public string? SpeechLocalChineseVoice { get; init; }
+
+    /// <summary>本機引擎的英文語音名稱。</summary>
+    public string? SpeechLocalEnglishVoice { get; init; }
+
+    /// <summary>Edge 引擎的中文語音代碼（例：zh-TW-HsiaoChenNeural）。</summary>
+    public string? SpeechEdgeChineseVoice { get; init; }
+
+    /// <summary>Edge 引擎的英文語音代碼（例：en-US-AriaNeural）。</summary>
+    public string? SpeechEdgeEnglishVoice { get; init; }
 
     /// <summary>朗讀語速 −10～10，0 是正常。</summary>
     public int? SpeechRate { get; init; }

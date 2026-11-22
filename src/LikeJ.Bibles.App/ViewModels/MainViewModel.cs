@@ -865,16 +865,28 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         // 標頭欄位先建好，LoadReference 之後才有經文可排。
         RebuildColumns();
 
-        // 朗讀：語音、語速、音量與三個選項都跟其他設定一起存在 settings.json。
-        // LIKEJ_BIBLES_SPEECH_VOICE／SPEECH_RATE 可覆寫，方便在別台機器或截圖時指定。
-        var speechVoice = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_VOICE");
-        if (string.IsNullOrWhiteSpace(speechVoice)) speechVoice = settings.SpeechVoice;
+        // 朗讀：引擎、中英文語音、語速、音量與三個選項都跟其他設定一起存在 settings.json。
+        // LIKEJ_BIBLES_SPEECH_* 可覆寫，方便在別台機器或截圖時指定。
+        var speechEngine = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_ENGINE");
+        if (string.IsNullOrWhiteSpace(speechEngine)) speechEngine = settings.SpeechEngine;
+
+        var speechChinese = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_VOICE");
+        if (string.IsNullOrWhiteSpace(speechChinese)) speechChinese = settings.SpeechLocalChineseVoice;
+
         var speechRate = int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_RATE"), out var rateOverride)
             ? rateOverride
             : settings.SpeechRate ?? 0;
+
         ReadAloud = new SpeechViewModel(this, new SpeechPreferences
         {
-            VoiceName = speechVoice,
+            // 舊版只有 SpeechVoice，把它當成本機中文語音，設定不用重選。
+            Engine = string.Equals(speechEngine, "edge", StringComparison.OrdinalIgnoreCase)
+                ? SpeechEngine.Edge
+                : SpeechEngine.Local,
+            LocalChineseVoice = speechChinese ?? settings.SpeechVoice,
+            LocalEnglishVoice = settings.SpeechLocalEnglishVoice,
+            EdgeChineseVoice = settings.SpeechEdgeChineseVoice ?? "zh-TW-HsiaoChenNeural",
+            EdgeEnglishVoice = settings.SpeechEdgeEnglishVoice ?? "en-US-AriaNeural",
             Rate = speechRate,
             Volume = settings.SpeechVolume ?? 100,
             AutoAdvance = settings.SpeechAutoAdvance ?? true,
@@ -1240,7 +1252,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         MarkShowSpans = _showSpanMarks,
         RecentQueries = _recentQueries.ToList(),
         SearchVersion = _searchVersion.Code,
-        SpeechVoice = ReadAloud.Preferences.VoiceName,
+        SpeechVoice = ReadAloud.Preferences.LocalChineseVoice,
+        SpeechEngine = ReadAloud.Preferences.Engine == SpeechEngine.Edge ? "edge" : "local",
+        SpeechLocalChineseVoice = ReadAloud.Preferences.LocalChineseVoice,
+        SpeechLocalEnglishVoice = ReadAloud.Preferences.LocalEnglishVoice,
+        SpeechEdgeChineseVoice = ReadAloud.Preferences.EdgeChineseVoice,
+        SpeechEdgeEnglishVoice = ReadAloud.Preferences.EdgeEnglishVoice,
         SpeechRate = ReadAloud.Preferences.Rate,
         SpeechVolume = ReadAloud.Preferences.Volume,
         SpeechAutoAdvance = ReadAloud.Preferences.AutoAdvance,

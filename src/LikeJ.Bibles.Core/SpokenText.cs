@@ -14,6 +14,30 @@ public static class SpokenText
     private static readonly string[] UnitNames = ["", "十", "百", "千"];
 
     /// <summary>
+    /// 英文書名，依 <see cref="BibleBooks.Everything"/> 的順序（正典 66 卷之後接次經）。
+    /// 朗讀英文譯本時，開頭的「書名，第 N 章」要用英文，否則英文語音會把中文書名念得很怪。
+    /// </summary>
+    private static readonly string[] EnglishBookNames =
+    [
+        "Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy",
+        "Joshua", "Judges", "Ruth", "1 Samuel", "2 Samuel",
+        "1 Kings", "2 Kings", "1 Chronicles", "2 Chronicles", "Ezra",
+        "Nehemiah", "Esther", "Job", "Psalms", "Proverbs",
+        "Ecclesiastes", "Song of Songs", "Isaiah", "Jeremiah", "Lamentations",
+        "Ezekiel", "Daniel", "Hosea", "Joel", "Amos",
+        "Obadiah", "Jonah", "Micah", "Nahum", "Habakkuk",
+        "Zephaniah", "Haggai", "Zechariah", "Malachi",
+        "Matthew", "Mark", "Luke", "John", "Acts",
+        "Romans", "1 Corinthians", "2 Corinthians", "Galatians", "Ephesians",
+        "Philippians", "Colossians", "1 Thessalonians", "2 Thessalonians", "1 Timothy",
+        "2 Timothy", "Titus", "Philemon", "Hebrews", "James",
+        "1 Peter", "2 Peter", "1 John", "2 John", "3 John",
+        "Jude", "Revelation",
+        "Enoch", "Jubilees",
+    ];
+
+
+    /// <summary>
     /// 清掉語音引擎念不出來的東西：造字區罕字（台語版最多）、零寬字元；
     /// 換行直接拿掉（中文換行不是斷詞，留空白反而多停一拍），其他空白摺成一個半角空格，前後不留空白。
     /// </summary>
@@ -94,9 +118,42 @@ public static class SpokenText
 
     /// <summary>章開頭：「創世記，第一章。」逗號讓語音先停半拍，書名與章號不會黏在一起。</summary>
     public static string AnnounceChapter(BibleBook book, int chapter) =>
-        $"{book.Name}，第{Number(chapter)}章。";
+        AnnounceChapter(book, chapter, english: false);
+
+    /// <summary>章開頭；英文譯本用英文書名與 "chapter"。</summary>
+    public static string AnnounceChapter(BibleBook book, int chapter, bool english) =>
+        english
+            ? $"{EnglishBookName(book)}, chapter {chapter}."
+            : $"{book.Name}，第{Number(chapter)}章。";
 
     /// <summary>節號：單節「第三節。」；範圍節「第五到十五節。」（台語版的 5-15 只念一次）。</summary>
     public static string AnnounceVerse(int start, int end) =>
-        end > start ? $"第{Number(start)}到{Number(end)}節。" : $"第{Number(start)}節。";
+        AnnounceVerse(start, end, english: false);
+
+    /// <summary>節號；英文用 "Verse 3."／"Verses 5 to 15."。</summary>
+    public static string AnnounceVerse(int start, int end, bool english) =>
+        english
+            ? (end > start ? $"Verses {start} to {end}." : $"Verse {start}.")
+            : (end > start ? $"第{Number(start)}到{Number(end)}節。" : $"第{Number(start)}節。");
+
+    /// <summary>這段文字有沒有漢字；用來決定該派中文還是英文語音。</summary>
+    public static bool ContainsChinese(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+
+        foreach (var ch in text)
+        {
+            if (ch is >= '\u3400' and <= '\u9FFF') return true;
+            if (ch is >= '\uF900' and <= '\uFAFF') return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>英文書名；找不到（例如未來新增的書卷）就用中文原名，至少念得出來。</summary>
+    public static string EnglishBookName(BibleBook book)
+    {
+        var index = BibleBooks.IndexOf(book);
+        return index >= 0 && index < EnglishBookNames.Length ? EnglishBookNames[index] : book.Name;
+    }
 }

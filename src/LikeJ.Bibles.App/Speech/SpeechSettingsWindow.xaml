@@ -16,32 +16,80 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Text="朗讀" Style="{StaticResource Overline}" />
-        <TextBlock Grid.Row="1" Text="用 Windows 內建的語音把經文念出來；語音清單跟著每一台電腦的安裝而定。"
+        <TextBlock Grid.Row="1" Text="本機語音離線可用；Edge 線上語音比較自然，但需要網路。中文與英文可以分開指定。"
                    Style="{StaticResource SectionLabel}" TextWrapping="Wrap" Margin="0,8,0,20" />
 
-        <!-- 語音 -->
-        <Grid Grid.Row="2" Margin="0,0,0,18">
+        <!-- 引擎 -->
+        <Grid Grid.Row="2" Margin="0,0,0,16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="72" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="語音" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1">
-                <ComboBox ItemsSource="{Binding Voices}"
-                          SelectedItem="{Binding SelectedVoice, Mode=TwoWay}"
-                          DisplayMemberPath="DisplayName"
-                          Style="{StaticResource VersionPicker}"
-                          AutomationProperties.Name="朗讀語音" />
-                <TextBlock Text="{Binding AvailabilityText}" Foreground="{StaticResource MutedInkBrush}"
-                           FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" />
-            </StackPanel>
+            <TextBlock Grid.Column="0" Text="引擎" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding EngineOptions}"
+                      SelectedValue="{Binding SelectedEngine, Mode=TwoWay}"
+                      SelectedValuePath="Value"
+                      DisplayMemberPath="Label"
+                      Style="{StaticResource SpeechPicker}"
+                      AutomationProperties.Name="朗讀引擎" />
         </Grid>
 
+        <!-- 中文語音 -->
+        <Grid Grid.Row="3" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="中文語音" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding ChineseVoices}"
+                      SelectedItem="{Binding ChineseVoice, Mode=TwoWay}"
+                      DisplayMemberPath="DisplayName"
+                      Style="{StaticResource SpeechPicker}"
+                      AutomationProperties.Name="中文朗讀語音" />
+        </Grid>
+
+        <!-- 英文語音 -->
+        <Grid Grid.Row="4" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="英文語音" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding EnglishVoices}"
+                      SelectedItem="{Binding EnglishVoice, Mode=TwoWay}"
+                      DisplayMemberPath="DisplayName"
+                      Style="{StaticResource SpeechPicker}"
+                      AutomationProperties.Name="英文朗讀語音" />
+        </Grid>
+
+        <StackPanel Grid.Row="5" Margin="72,0,0,18">
+            <TextBlock Text="{Binding AvailabilityText}" Foreground="{StaticResource MutedInkBrush}"
+                       FontSize="12" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding NoticeText}" Foreground="{StaticResource AccentBrush}"
+                       FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding NoticeText}" Value="">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+
         <!-- 語速 -->
-        <Grid Grid.Row="3" Margin="0,0,0,18">
+        <Grid Grid.Row="6" Margin="0,0,0,18">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="72" />
                 <ColumnDefinition Width="*" />
@@ -57,7 +105,7 @@
         </Grid>
 
         <!-- 音量 -->
-        <Grid Grid.Row="4" Margin="0,0,0,22">
+        <Grid Grid.Row="7" Margin="0,0,0,22">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="72" />
                 <ColumnDefinition Width="*" />
@@ -74,7 +122,7 @@
         </Grid>
 
         <!-- 朗讀方式 -->
-        <StackPanel Grid.Row="5">
+        <StackPanel Grid.Row="8" Margin="0,0,0,0">
             <TextBlock Text="朗讀方式" Style="{StaticResource Overline}" Margin="0,0,0,10" />
             <CheckBox Content="唸出書名與章號（每一章開頭）" Style="{StaticResource PaperCheckBox}"
                       IsChecked="{Binding Preferences.ReadChapterHeading, Mode=TwoWay}" Margin="0,0,0,10" />
@@ -85,7 +133,10 @@
         </StackPanel>
 
         <!-- 動作 -->
-        <Grid Grid.Row="6" Margin="0,26,0,0">
+        <Grid Grid.Row="9" Margin="0,26,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Button Content="試聽" Style="{StaticResource QuietButton}" HorizontalAlignment="Left"
                     Click="OnPreviewClick" IsEnabled="{Binding IsAvailable}"
                     AutomationProperties.Name="試聽朗讀語音" />
