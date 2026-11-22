@@ -543,7 +543,10 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         // 起點落在範圍節（例如台語版 5–15）中間時，也要從那一節整段開始念。
         var index = fromVerse > 0 ? _verses.FindIndex(verse => verse.End >= fromVerse) : 0;
         _index = index >= 0 ? index : _verses.Count - 1;
-        _headingPending = true;
+
+        // 「唸出書名與章號」只在章的第一節（或自動接到新章）生效；
+        // 從章中間某一節開始（含右鍵「朗讀這一節」）不念，才符合「每一章開頭」。
+        _headingPending = _index == 0;
         return true;
     }
 

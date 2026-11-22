@@ -40,9 +40,7 @@
       "Versions": [
         "recover"
       ],
-      "Verses": [
-        1
-      ]
+      "Verses": null
     },
     {
       "Reference": "以諾一書 1",
@@ -169,9 +167,15 @@
   ],
   "SearchVersion": "deuterocanon_zh",
   "SpeechVoice": "Microsoft Yating",
+  "SpeechEngine": "edge",
+  "SpeechLocalChineseVoice": "Microsoft Yating",
+  "SpeechLocalEnglishVoice": null,
+  "SpeechEdgeRetry": "verse",
+  "SpeechEdgeChineseVoice": "zh-TW-HsiaoChenNeural",
+  "SpeechEdgeEnglishVoice": "en-US-AriaNeural",
   "SpeechRate": 0,
   "SpeechVolume": 100,
   "SpeechAutoAdvance": false,
   "SpeechReadVerseNumbers": false,
-  "SpeechReadChapterHeading": false
+  "SpeechReadChapterHeading": true
 }
