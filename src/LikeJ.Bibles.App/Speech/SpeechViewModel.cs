@@ -42,6 +42,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         _dispatcher = Dispatcher.CurrentDispatcher;
         _speaker = new BibleSpeaker();
         _speaker.Completed += OnSpeechCompleted;
+        _speaker.Failed += OnSpeechFailed;
     }
 
     public SpeechPreferences Preferences { get; }
@@ -475,6 +476,17 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         }, DispatcherPriority.Background);
     }
 
+    private void OnSpeechFailed(object? sender, string message)
+    {
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed) return;
+
+            // 合成或播放失敗：收回停止狀態，至少按鈕不會卡在「朗讀中」。
+            Stop();
+        }, DispatcherPriority.Background);
+    }
+
     private void RaiseState()
     {
         OnPropertyChanged(nameof(State));
@@ -497,6 +509,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         _disposed = true;
 
         _speaker.Completed -= OnSpeechCompleted;
+        _speaker.Failed -= OnSpeechFailed;
         _speaker.Dispose();
     }
 

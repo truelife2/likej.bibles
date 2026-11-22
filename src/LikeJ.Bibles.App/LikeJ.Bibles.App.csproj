@@ -6,7 +6,8 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- 需要 Windows SDK 投影才能用 Windows.Media.SpeechSynthesis（OneCore 語音）。 -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <AssemblyName>LikeJ.Bibles</AssemblyName>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
@@ -22,11 +23,6 @@
 
   <ItemGroup>
     <Resource Include="Assets\AppIcon.ico" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- 朗讀：Windows 內建的 SAPI 語音。單檔發佈會把 dll 併進 exe，不必另外帶檔案。 -->
-    <PackageReference Include="System.Speech" Version="10.0.15" />
   </ItemGroup>
 
 </Project>
