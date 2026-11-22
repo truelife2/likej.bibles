@@ -116,6 +116,9 @@ public sealed record AppSettings
     /// <summary>本機引擎的英文語音名稱。</summary>
     public string? SpeechLocalEnglishVoice { get; init; }
 
+    /// <summary>Edge 失敗改用本機後何時再試：never（本輪不再試）、chapter（下一章）、verse（下一節）。</summary>
+    public string? SpeechEdgeRetry { get; init; }
+
     /// <summary>Edge 引擎的中文語音代碼（例：zh-TW-HsiaoChenNeural）。</summary>
     public string? SpeechEdgeChineseVoice { get; init; }
 

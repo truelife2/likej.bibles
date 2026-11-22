@@ -11,6 +11,7 @@ namespace LikeJ.Bibles.App.Speech;
 public sealed class SpeechPreferences : INotifyPropertyChanged
 {
     private SpeechEngine _engine = SpeechEngine.Local;
+    private EdgeRetryMode _edgeRetry = EdgeRetryMode.Never;
     private string? _localChineseVoice;
     private string? _localEnglishVoice;
     private string? _edgeChineseVoice = "zh-TW-HsiaoChenNeural";
@@ -33,6 +34,29 @@ public sealed class SpeechPreferences : INotifyPropertyChanged
             OnPropertyChanged(nameof(EnglishVoice));
         }
     }
+
+    /// <summary>Edge 失敗改走本機後，下一節或下一章是否再試 Edge。</summary>
+    public EdgeRetryMode EdgeRetry
+    {
+        get => _edgeRetry;
+        set => Set(ref _edgeRetry, value);
+    }
+
+    /// <summary>settings.json 的 SpeechEdgeRetry 字串；不認得的值一律當「本輪不再試」。</summary>
+    public static EdgeRetryMode ParseEdgeRetry(string? value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            "verse" or "nextverse" => EdgeRetryMode.NextVerse,
+            "chapter" or "nextchapter" => EdgeRetryMode.NextChapter,
+            _ => EdgeRetryMode.Never,
+        };
+
+    public static string ToSettingValue(EdgeRetryMode value) => value switch
+    {
+        EdgeRetryMode.NextVerse => "verse",
+        EdgeRetryMode.NextChapter => "chapter",
+        _ => "never",
+    };
 
     public string? LocalChineseVoice
     {

@@ -79,6 +79,9 @@ MainWindow.ScrollToVerse            ──► 把目前念到的那一節捲進�
 從同一節重念並在設定視窗留下提示，否則收回停止狀態，按鈕不會卡在「朗讀中」。
 Edge 引擎整段朗讀共用同一條 WebSocket，不每節重連；微軟對短時間大量新連線會回 HTTP 429，
 遇到時關閉連線並退避重試（約 0.7 秒、1.8 秒），成功後沿用同一條連線。
+退回本機後，預設這一輪都留在本機（避免每節都等一次失敗）；使用者可在朗讀設定選擇
+「下一章再試 Edge」或「下一節再試 Edge」，讓長篇朗讀自動回到線上語音。再試仍失敗就再次退回本機，
+不會停在無聲狀態。停止後重新播放一定先照設定試 Edge。
 
 ## 朗讀文字規則
 
@@ -118,6 +121,7 @@ Idle ──播放──► Speaking ──暫停──► Paused
 | 欄位 | 型別 | 預設 | 說明 |
 |---|---|---|---|
 | `SpeechEngine` | string? | `local` | `local`（本機 OneCore）或 `edge`（Edge 線上） |
+| `SpeechEdgeRetry` | string? | `never` | Edge 失敗退回本機後何時再試：`never`（本輪不再試）、`chapter`（下一章）、`verse`（下一節） |
 | `SpeechLocalChineseVoice` | string? | null | 本機中文語音顯示名稱；null＝自動挑第一個中文語音 |
 | `SpeechLocalEnglishVoice` | string? | null | 本機英文語音顯示名稱；null＝自動挑第一個英文語音 |
 | `SpeechEdgeChineseVoice` | string? | `zh-TW-HsiaoChenNeural` | Edge 中文語音代碼 |
@@ -149,7 +153,8 @@ Idle ──播放──► Speaking ──暫停──► Paused
   引擎下拉（「本機語音（離線）」／「Edge 線上語音（需網路）」）、中文語音、英文語音、
   語速、音量、三個開關、「試聽中文」「試聽英文」、關閉。試聽會先用掉目前朗讀（停止），
   再念該語言的示範句，所以不必先切換語音也聽得到英文。Edge 失敗改回本機時，視窗會用磚紅色提示，
-  不讓使用者以為還在用 Edge。沒有安裝任何語音時顯示說明，不讓程式開不起來。
+  不讓使用者以為還在用 Edge。Edge 那行下面是「Edge 失敗後」下拉：本輪改用本機（預設）／
+  下一章再試／下一節再試，讓長篇朗讀可自行回到線上語音。沒有安裝任何語音時顯示說明，不讓程式開不起來。
 - 鍵盤：焦點不在文字框／經文時，空白鍵切換播放／暫停（從第 1 欄目前位置）。
 
 ## 可攜性
@@ -182,7 +187,8 @@ Edge 引擎不需要安裝語音，但需要網路；整個資料夾複製後，
 - 實機：`publish.ps1` 後從 `bin\LikeJ.Bibles.exe` 以本機 `Microsoft Yating` 與 Edge `曉臻` 念創世記，
   確認暫停／繼續／跳節／自動接續；KJV 確認使用 `Aria`。再跑 `portable.ps1`，
   把 `portable\LikeJ.Bibles` 複製到別的位置啟動。
-- `LIKEJ_BIBLES_SPEECH_VOICE`、`LIKEJ_BIBLES_SPEECH_RATE` 可在驗收時覆寫，不動使用者的設定檔。
+- `LIKEJ_BIBLES_SPEECH_VOICE`、`LIKEJ_BIBLES_SPEECH_RATE`、`LIKEJ_BIBLES_SPEECH_RETRY`
+  （`never`／`chapter`／`verse`）可在驗收時覆寫，不動使用者的設定檔。
 
 ## 已知限制
 

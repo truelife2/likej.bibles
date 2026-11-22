@@ -59,6 +59,13 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         new(SpeechEngine.Edge, "Edge 線上語音（需網路）"),
     ];
 
+    public IReadOnlyList<EdgeRetryOption> EdgeRetryOptions { get; } =
+    [
+        new(EdgeRetryMode.Never, "本輪改用本機（不再重試）"),
+        new(EdgeRetryMode.NextChapter, "下一章再試 Edge"),
+        new(EdgeRetryMode.NextVerse, "下一節再試 Edge"),
+    ];
+
     public bool IsAvailable => _speaker.IsAvailable;
 
     public bool IsSelectedEngineAvailable => _speaker.IsEngineAvailable(Preferences.Engine);
@@ -192,6 +199,19 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
             RaiseVoiceState();
 
             if (IsActive) RestartCurrent();
+        }
+    }
+
+    /// <summary>Edge 失敗後何時再試；設定視窗的下拉綁這個。</summary>
+    public EdgeRetryMode SelectedEdgeRetry
+    {
+        get => Preferences.EdgeRetry;
+        set
+        {
+            if (Preferences.EdgeRetry == value) return;
+
+            Preferences.EdgeRetry = value;
+            OnPropertyChanged();
         }
     }
 
@@ -350,10 +370,12 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         if (_index + 1 < _verses.Count)
         {
             _index++;
+            RetryEdgeIfNeeded(chapterChanged: false);
         }
         else if (_book is not null && BibleBooks.Next(_book, _chapter) is { } next)
         {
             if (!LoadChapter(next.Book, next.Chapter, 0)) return;
+            RetryEdgeIfNeeded(chapterChanged: true);
         }
         else
         {
@@ -382,10 +404,12 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         if (_index > 0)
         {
             _index--;
+            RetryEdgeIfNeeded(chapterChanged: false);
         }
         else if (_book is not null && BibleBooks.Previous(_book, _chapter) is { } previous)
         {
             if (!LoadChapter(previous.Book, previous.Chapter, int.MaxValue)) return;
+            RetryEdgeIfNeeded(chapterChanged: true);
         }
         else
         {
@@ -453,6 +477,21 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         SetNotice(string.Empty);
 
         return _speaker.IsEngineAvailable(Preferences.Engine);
+    }
+
+    /// <summary>
+    /// Edge 失敗暫用本機後，依設定在下一節／下一章再試 Edge。
+    /// 再試失敗時 OnSpeechFailed 會再次退回本機，不會停在無聲狀態。
+    /// </summary>
+    private void RetryEdgeIfNeeded(bool chapterChanged)
+    {
+        if (!_fellBackToLocal || Preferences.Engine != SpeechEngine.Edge) return;
+        if (Preferences.EdgeRetry == EdgeRetryMode.Never) return;
+        if (Preferences.EdgeRetry == EdgeRetryMode.NextChapter && !chapterChanged) return;
+
+        _speaker.Engine = SpeechEngine.Edge;
+        _fellBackToLocal = false;
+        SetNotice(string.Empty);
     }
 
     private bool LoadCurrentChapter(int column, int fromVerse, bool singleVerse)
@@ -591,6 +630,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
         if (_index + 1 < _verses.Count)
         {
             _index++;
+            RetryEdgeIfNeeded(chapterChanged: false);
             SpeakCurrent();
             return;
         }
@@ -607,6 +647,7 @@ public sealed class SpeechViewModel : INotifyPropertyChanged, IDisposable
             && BibleBooks.Next(_book, _chapter) is { } next
             && LoadChapter(next.Book, next.Chapter, 0))
         {
+            RetryEdgeIfNeeded(chapterChanged: true);
             // 換章後 SpeakCurrent 會先請畫面載入新章，再念第一章第一節。
             SpeakCurrent();
             return;

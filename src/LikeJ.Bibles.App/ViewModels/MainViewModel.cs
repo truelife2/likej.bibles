@@ -877,6 +877,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             ? rateOverride
             : settings.SpeechRate ?? 0;
 
+        var speechRetry = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_RETRY");
+        if (string.IsNullOrWhiteSpace(speechRetry)) speechRetry = settings.SpeechEdgeRetry;
+
         ReadAloud = new SpeechViewModel(this, new SpeechPreferences
         {
             // 舊版只有 SpeechVoice，把它當成本機中文語音，設定不用重選。
@@ -887,6 +890,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             LocalEnglishVoice = settings.SpeechLocalEnglishVoice,
             EdgeChineseVoice = settings.SpeechEdgeChineseVoice ?? "zh-TW-HsiaoChenNeural",
             EdgeEnglishVoice = settings.SpeechEdgeEnglishVoice ?? "en-US-AriaNeural",
+            EdgeRetry = SpeechPreferences.ParseEdgeRetry(speechRetry),
             Rate = speechRate,
             Volume = settings.SpeechVolume ?? 100,
             AutoAdvance = settings.SpeechAutoAdvance ?? true,
@@ -1258,6 +1262,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         SpeechLocalEnglishVoice = ReadAloud.Preferences.LocalEnglishVoice,
         SpeechEdgeChineseVoice = ReadAloud.Preferences.EdgeChineseVoice,
         SpeechEdgeEnglishVoice = ReadAloud.Preferences.EdgeEnglishVoice,
+        SpeechEdgeRetry = SpeechPreferences.ToSettingValue(ReadAloud.Preferences.EdgeRetry),
         SpeechRate = ReadAloud.Preferences.Rate,
         SpeechVolume = ReadAloud.Preferences.Volume,
         SpeechAutoAdvance = ReadAloud.Preferences.AutoAdvance,

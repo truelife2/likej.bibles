@@ -14,3 +14,24 @@ public sealed record SpeechEngineOption(SpeechEngine Value, string Label)
 
     public override string ToString() => Label;
 }
+
+/// <summary>Edge 連線失敗、暫用本機之後，什麼時候再試 Edge。</summary>
+public enum EdgeRetryMode
+{
+    /// <summary>這一輪都用本機，等下一次按播放再試。</summary>
+    Never,
+
+    /// <summary>換到下一章時再試 Edge。</summary>
+    NextChapter,
+
+    /// <summary>每一節都再試 Edge；連不上就當節改用本機。</summary>
+    NextVerse,
+}
+
+/// <summary>設定視窗的「Edge 失敗後」下拉。</summary>
+public sealed record EdgeRetryOption(EdgeRetryMode Value, string Label)
+{
+    public string DisplayName => Label;
+
+    public override string ToString() => Label;
+}
