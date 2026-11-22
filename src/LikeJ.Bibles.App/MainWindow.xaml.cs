@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -42,6 +44,12 @@ public partial class MainWindow : Window
         _viewModel.ContentReset += OnContentReset;
         _viewModel.VerseLocate += OnVerseLocate;
         _viewModel.ColumnVerseLocate += OnColumnVerseLocate;
+        _viewModel.SearchCompleted += OnSearchCompleted;
+
+        // 滾輪一次一節：清單是 CanContentScroll（單位＝列），預設一次跳系統設定的 3 列；
+        // 讀經時一格一節比較好對。自由對照每一欄有自己的捲軸，往來源找最近的 ScrollViewer。
+        // 閱讀區的捲軸在 ItemsControl 模板裡，要等 Loaded 才拿得到（建構子取用會丟 XamlParseException）。
+        FreeColumns.AddHandler(PreviewMouseWheelEvent, new MouseWheelEventHandler(OnFreeColumnMouseWheel), true);
 
         // 自由對照每一欄都有自己的捲軸；任何一欄在捲動都順手記住位置。
         FreeColumns.AddHandler(
@@ -55,7 +63,14 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => RefreshReadingLayout();
         StateChanged += (_, _) => RefreshReadingLayout();
 
-        Loaded += (_, _) => ReadingScroller.ScrollChanged += OnReadingScrollChanged;
+        Loaded += (_, _) =>
+        {
+            ReadingScroller.ScrollChanged += OnReadingScrollChanged;
+            // 一次滾輪一節（預設是 SystemParameters.WheelScrollLines 列）。
+            ReadingScroller.PreviewMouseWheel += OnReadingMouseWheel;
+        };
+        // 開程式時頁籤記住的各欄位置：ViewModel 在建立時就載入過一次，訂閱之後才補捲。
+        Loaded += (_, _) => RestorePendingScroll();
 
         if (saved.Maximized == true) WindowState = WindowState.Maximized;
 
@@ -64,7 +79,7 @@ public partial class MainWindow : Window
             _viewModel.OpenIndex(string.Equals(indexMode, "chapters", StringComparison.OrdinalIgnoreCase));
 
         // 設計審核截圖用：LIKEJ_BIBLES_MARK_PANEL=1 開標記面板；
-        // LIKEJ_BIBLES_HIDE_LEVELS=3,5 只顯示其餘層級（預設全不勾＝全顯示，所以要把餘的勾起來）。
+        // LIKEJ_BIBLES_HIDE_LEVELS=3,5 只顯示其餘分類（預設全不勾＝全顯示，所以要把其餘的勾起來）。
         if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_MARK_PANEL") == "1")
             _viewModel.OpenMarkPanel();
 
@@ -75,7 +90,7 @@ public partial class MainWindow : Window
                 .Select(part => int.TryParse(part, out var value) ? value : 0)
                 .ToHashSet();
 
-            for (var level = 1; level <= 5; level++)
+            for (var level = 1; level <= MainViewModel.MarkCategoryCount; level++)
                 _viewModel.SetMarkLevelVisible(level - 1, !hidden.Contains(level));
         }
 
@@ -289,21 +304,57 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { Tag: SearchHit hit }) _viewModel.OpenHit(hit);
     }
 
-    /// <summary>結果列右鍵「標記」：直接把那一節標成 1–5 級（0＝取消），不必先跳過去。</summary>
-    private void OnSearchHitMarkLevelClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not MenuItem item) return;
-        if (!int.TryParse(item.CommandParameter as string, out var level)) return;
-        if (item.DataContext is SearchHitRow row) _viewModel.SetMarkAt(row.Hit, level);
-    }
-
     /// <summary>捲到剛跳過去的那一節；版面排完才量得到位置，所以延後一個 dispatcher 週期。</summary>
     private void OnVerseLocate(object? sender, int verse) =>
         Dispatcher.BeginInvoke(() => ScrollToVerse(verse), DispatcherPriority.Background);
 
+    /// <summary>新的一批搜尋結果從頭看：等清單重排完再把捲軸拉回頂端。</summary>
+    private void OnSearchCompleted(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(SearchResultsScroller.ScrollToTop, DispatcherPriority.Background);
+
     /// <summary>自由對照帶入某一欄後只看那一欄：捲到那一節，其他欄留在原位。</summary>
     private void OnColumnVerseLocate(object? sender, (int Column, int Verse) target) =>
         Dispatcher.BeginInvoke(() => ScrollColumnToVerse(target.Column, target.Verse), DispatcherPriority.Background);
+
+    /// <summary>對照／單欄的滾輪：一次一節，不要用系統預設的三列。</summary>
+    private void OnReadingMouseWheel(object sender, MouseWheelEventArgs e) =>
+        ScrollWheelOneStep(ReadingScroller, e);
+
+    /// <summary>自由對照的滾輪：每一欄各自一節，往事件來源找那一欄的捲軸。</summary>
+    private void OnFreeColumnMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && AncestorScrollViewer(source) is { } scroller)
+            ScrollWheelOneStep(scroller, e);
+    }
+
+    private static void ScrollWheelOneStep(ScrollViewer scroller, MouseWheelEventArgs e)
+    {
+        if (e.Delta == 0) return;
+
+        var step = e.Delta > 0 ? -1 : 1;
+        var target = Math.Clamp(scroller.VerticalOffset + step, 0, scroller.ScrollableHeight);
+        scroller.ScrollToVerticalOffset(target);
+        e.Handled = true;
+    }
+
+    private static ScrollViewer? AncestorScrollViewer(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is ScrollViewer scroller) return scroller;
+
+            // 滑鼠在經文上時 OriginalSource 可能是 Run（ContentElement，不是 Visual）；
+            // VisualTreeHelper.GetParent 對它會丟 InvalidOperationException，直接讓程式閃退。
+            node = node switch
+            {
+                Visual => VisualTreeHelper.GetParent(node),
+                ContentElement content => ContentOperations.GetParent(content),
+                _ => LogicalTreeHelper.GetParent(node),
+            };
+        }
+
+        return null;
+    }
 
     private void ScrollColumnToVerse(int column, int verse)
     {
@@ -414,6 +465,33 @@ public partial class MainWindow : Window
         // 拿它會永遠得到「這一節」。
         var label = (sender as FrameworkElement)?.Tag is VerseCell cell ? cell.Label : null;
 
+        // 分類名稱可能改過，每次打開都依目前的 20 類重建子選單。
+        PopulateMarkMenu(menu, "verseMarkMenu", VerseMarkMenu);
+        PopulateMarkMenu(menu, "chapterMarkMenu", ChapterMarkMenu);
+
+        // 只有真的選了字才顯示「文字標記」；標題順便寫出是哪幾個字，按之前就知道會標什麼。
+        var target = ResolveSpanTarget(sender as FrameworkElement);
+        _spanTarget = target;
+
+        if (PopulateMarkMenu(menu, "spanMarkMenu", SpanMarkMenu) is { } spanMenu)
+        {
+            spanMenu.Visibility = target is null ? Visibility.Collapsed : Visibility.Visible;
+            spanMenu.Header = target is { } chosen
+                ? $"文字標記「{chosen.Text.Substring(chosen.Start, chosen.Length)}」…"
+                : "文字標記…";
+        }
+
+        // 沒選字時：這一節（這個譯本）有文字標記就給「取消文字標記」，按一下清掉整節；
+        // 有選字時取消只放在「文字標記」子選單裡，上層不重複。
+        _clearSpanVerse = target is null && sender is FrameworkElement element ? VerseAt(element) : null;
+
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.Uid == "clearSpanMenu") is { } clearSpan)
+        {
+            clearSpan.Visibility = _clearSpanVerse is { } at && _viewModel.HasAnyMarkSpan(at.Column, at.Label)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
         foreach (var item in menu.Items.OfType<MenuItem>())
         {
             switch (item.CommandParameter as string)
@@ -457,42 +535,221 @@ public partial class MainWindow : Window
     private void OnCopySelectionClick(object sender, RoutedEventArgs e) =>
         CopyToClipboard(_viewModel.CopySelection(withReference: true));
 
-    // ── 經文標記（五層級） ──
+    // ── 經文標記（20 類） ──
 
-    /// <summary>右鍵「標記 → 層級 N／取消標記」：層級 0 就是取消。</summary>
-    private void OnMarkLevelClick(object sender, RoutedEventArgs e)
+    private const string VerseMarkMenu = "verse";
+    private const string ChapterMarkMenu = "chapter";
+    private const string SearchMarkMenu = "search";
+    private const string RowMarkMenu = "row";
+    private const string SpanMarkMenu = "span";
+
+    /// <summary>右鍵時選取的那幾個字；選單關掉前都靠它，因為子選單拿不到當時的選取範圍。</summary>
+    private (int Column, string Label, string Text, int Start, int Length)? _spanTarget;
+
+    /// <summary>右鍵時（沒選字）那一節是哪一欄的第幾節；「取消文字標記」用它清掉整節。</summary>
+    private (int Column, string Label)? _clearSpanVerse;
+
+    /// <summary>
+    /// 把「標記」子選單重建為目前的 20 類：名稱可能改過，不能寫死在 XAML。
+    /// kind 決定點下去要標哪一種列（經文、整章、查詢結果、標記清單、選取的字）。
+    /// </summary>
+    private MenuItem? PopulateMarkMenu(ContextMenu menu, string uid, string kind)
+    {
+        var submenu = menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.Uid == uid);
+        if (submenu is null) return null;
+
+        submenu.Items.Clear();
+
+        foreach (var category in _viewModel.MarkCategories)
+        {
+            var item = new MenuItem
+            {
+                Header = MarkCategoryHeader(category),
+                CommandParameter = category.Number.ToString(CultureInfo.InvariantCulture),
+                Tag = kind,
+                Style = (Style)FindResource("VerseMenuItem"),
+            };
+            item.Click += OnMarkCategoryMenuClick;
+            // Header 是色塊＋文字的 StackPanel，UIAutomation 讀不到名字，這裡補上（螢幕閱讀器也靠它）。
+            AutomationProperties.SetName(item, category.DisplayName);
+            submenu.Items.Add(item);
+        }
+
+        submenu.Items.Add(new Separator { Style = (Style)FindResource("VerseMenuSeparator") });
+
+        var clear = new MenuItem
+        {
+            Header = kind switch
+            {
+                ChapterMarkMenu => "取消整章標記",
+                SpanMarkMenu => "取消文字標記",
+                _ => "取消標記",
+            },
+            CommandParameter = "0",
+            Tag = kind,
+            Style = (Style)FindResource("VerseMenuItem"),
+        };
+        clear.Click += OnMarkCategoryMenuClick;
+        submenu.Items.Add(clear);
+
+        return submenu;
+    }
+
+    /// <summary>
+    /// 右鍵那一節裡目前選取的範圍；沒有選字就回 null（選單的「標記選取的字」整項收起來）。
+    /// 對照模式是 VerseCell、自由對照是 VerseLine；文字用目前畫面上那一欄的版本。
+    /// </summary>
+    private (int Column, string Label, string Text, int Start, int Length)? ResolveSpanTarget(FrameworkElement? border)
+    {
+        if (border is null) return null;
+
+        // 選單現在掛在 SelectableVerse 本身，sender 就是它；舊的 Border 掛法仍相容。
+        var verse = border as SelectableVerse ?? Descendants(border).OfType<SelectableVerse>().FirstOrDefault();
+        if (verse is null || !verse.TryGetSelectionRange(out var start, out var length)) return null;
+
+        return border.DataContext switch
+        {
+            VerseCell cell => (cell.Column, cell.Label, cell.Text, start, length),
+            VerseLine line => (line.Column, line.Label, line.Text, start, length),
+            _ => null,
+        };
+    }
+
+    /// <summary>右鍵選單的一類：12px 色塊＋分類名稱（沒命名就是「分類 N」）。</summary>
+    private static object MarkCategoryHeader(MarkCategoryItem category)
+    {
+        var swatch = new Border
+        {
+            Width = 12,
+            Height = 12,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            BorderThickness = new Thickness(1),
+            BorderBrush = Application.Current?.TryFindResource("RuleBrush") as Brush ?? Brushes.Transparent,
+            Background = Application.Current?.TryFindResource($"Mark{category.Number}Brush") as Brush
+                         ?? Brushes.Transparent,
+        };
+
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(swatch);
+        panel.Children.Add(new TextBlock { Text = category.DisplayName });
+        return panel;
+    }
+
+    /// <summary>四種右鍵選單共用的「標成第 N 類／取消」：0 就是取消。</summary>
+    /// <summary>右鍵那一節是哪一欄的第幾節；對照看 DataContext 的 VerseCell、自由看 VerseLine。</summary>
+    private static (int Column, string Label)? VerseAt(FrameworkElement element) => element.DataContext switch
+    {
+        VerseCell cell => (cell.Column, cell.Label),
+        VerseLine line => (line.Column, line.Label),
+        _ => null,
+    };
+
+    /// <summary>沒選字時清掉這一節（這個譯本）所有文字標記。</summary>
+    private void OnClearSpanMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (_clearSpanVerse is { } at) _viewModel.ClearMarkSpansAt(at.Column, at.Label);
+    }
+
+    private void OnMarkCategoryMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem item) return;
         if (!int.TryParse(item.CommandParameter as string, out var level)) return;
 
-        // 子選單的項目繼承上一層的 DataContext：對照模式是 VerseCell、自由對照是 VerseLine，
-        // 兩者都帶 Column，所以不必再從 Tag 找那一欄。
-        switch (item.DataContext)
+        switch (item.Tag as string)
         {
-            case VerseCell cell:
-                _viewModel.SetMarkAt(cell.Column, cell.Label, level);
+            case VerseMarkMenu:
+                // 子選單繼承上一層的 DataContext：對照模式是 VerseCell、自由對照是 VerseLine。
+                switch (item.DataContext)
+                {
+                    case VerseCell cell:
+                        _viewModel.SetMarkAt(cell.Column, cell.Label, level);
+                        break;
+                    case VerseLine line:
+                        _viewModel.SetMarkAt(line.Column, line.Label, level);
+                        break;
+                }
+
                 break;
-            case VerseLine line:
-                _viewModel.SetMarkAt(line.Column, line.Label, level);
+
+            case ChapterMarkMenu:
+                // 章標記只認「第幾欄」，章節由那一欄目前顯示的卷章決定。
+                switch (item.DataContext)
+                {
+                    case VerseCell cell:
+                        _viewModel.SetChapterMark(cell.Column, level);
+                        break;
+                    case VerseLine line:
+                        _viewModel.SetChapterMark(line.Column, level);
+                        break;
+                }
+
+                break;
+
+            case SearchMarkMenu:
+                if (item.DataContext is SearchHitRow hitRow) _viewModel.SetMarkAt(hitRow.Hit, level);
+                break;
+
+            case RowMarkMenu:
+                if (item.DataContext is MarkRow markRow) _viewModel.SetMarkLevel(markRow, level);
+                break;
+
+            case SpanMarkMenu:
+                if (_spanTarget is not { } span) break;
+
+                if (level <= 0)
+                    _viewModel.ClearMarkSpan(span.Column, span.Label, span.Start, span.Length);
+                else
+                    _viewModel.SetMarkSpan(span.Column, span.Label, span.Start, span.Length, level);
+
                 break;
         }
     }
 
-    private void OnChapterMarkLevelClick(object sender, RoutedEventArgs e)
+    /// <summary>面板標頭的分類：雙擊或右鍵改名（不開對話框，原位換成輸入框）。</summary>
+    private void OnMarkCategoryRenameRequested(object sender, MouseButtonEventArgs e)
     {
-        if (sender is not MenuItem item) return;
-        if (!int.TryParse(item.CommandParameter as string, out var level)) return;
+        if (sender is not FrameworkElement { DataContext: MarkCategoryItem category }) return;
 
-        // 章標記只認「第幾欄」，章節由那一欄目前顯示的卷章決定。
-        switch (item.DataContext)
+        e.Handled = true;
+        category.BeginRename();
+    }
+
+    /// <summary>輸入框顯示後才搶焦點（剛切 Visibility 時還不能 Focus）。</summary>
+    private void OnMarkCategoryRenameBoxVisible(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not TextBox box || !box.IsVisible) return;
+
+        box.Dispatcher.BeginInvoke(
+            () =>
+            {
+                box.Focus();
+                box.SelectAll();
+            },
+            DispatcherPriority.Input);
+    }
+
+    private void OnMarkCategoryRenameKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: MarkCategoryItem category }) return;
+
+        if (e.Key == Key.Enter)
         {
-            case VerseCell cell:
-                _viewModel.SetChapterMark(cell.Column, level);
-                break;
-            case VerseLine line:
-                _viewModel.SetChapterMark(line.Column, level);
-                break;
+            category.CommitRename();
+            e.Handled = true;
         }
+        else if (e.Key == Key.Escape)
+        {
+            category.CancelRename();
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>點到別處就等於確定（和一般重新命名欄位的習慣一致）。</summary>
+    private void OnMarkCategoryRenameLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: MarkCategoryItem category }) return;
+        if (category.IsRenaming) category.CommitRename();
     }
 
     private void OnOpenMarkPanelClick(object sender, RoutedEventArgs e)
@@ -554,26 +811,22 @@ public partial class MainWindow : Window
 
     private DispatcherTimer? _markDeleteTimer;
 
-    /// <summary>標記清單的右鍵「層級 N」：直接改層級，不必先跳過去再從經文重標。</summary>
-    private void OnMarkRowLevelClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not MenuItem item) return;
-        if (!int.TryParse(item.CommandParameter as string, out var level)) return;
-        if (item.Tag is not MarkRow row) return;
-
-        _viewModel.SetMarkLevel(row, level);
-    }
-
     /// <summary>「帶回指定欄」只在自由對照、而且不只一欄時才有意義；其餘情況整項隱藏。</summary>
     private void OnMarkRowMenuOpened(object sender, RoutedEventArgs e)
     {
-        if (sender is ContextMenu menu) PopulateColumnMenu(menu);
+        if (sender is not ContextMenu menu) return;
+
+        PopulateColumnMenu(menu);
+        PopulateMarkMenu(menu, "rowMarkMenu", RowMarkMenu);
     }
 
-    /// <summary>查詢結果右鍵：跟標記清單同一套「帶回指定欄」。</summary>
+    /// <summary>查詢結果右鍵：跟標記清單同一套「帶回指定欄」與分類選單。</summary>
     private void OnSearchHitMenuOpened(object sender, RoutedEventArgs e)
     {
-        if (sender is ContextMenu menu) PopulateColumnMenu(menu);
+        if (sender is not ContextMenu menu) return;
+
+        PopulateColumnMenu(menu);
+        PopulateMarkMenu(menu, "searchMarkMenu", SearchMarkMenu);
     }
 
     /// <summary>
@@ -749,69 +1002,70 @@ public partial class MainWindow : Window
     /// 內容換了以後處理捲軸：換卷／換章才回到第一節；
     /// 換譯本、改字級、換欄數、換讀法（章節沒變）都把剛才看到的那一節放回同一個高度。
     /// 自由對照是每欄自己的捲軸，逐欄處理。
+    /// 對照模式在同一輪 UI 操作裡就排好版、捲到定位，畫面只會呈現捲好的那一版；
+    /// 以前是先把整個經文區透明化、等背景再捲，換章時反而整個畫面白一格。
     /// </summary>
     private void OnContentReset(object? sender, bool keepPosition)
     {
-        // 清單是全新的、一開始停在最上面；先遮住經文區，等下面捲到正確位置再放出來。
-        // 不然「切到對照」會先畫出第 1 節、再跳到第 7 節——那一格閃動就是這樣來的。
-        ReadingScroller.Opacity = 0;
-        FreeColumns.Opacity = 0;
+        var pending = _pendingVerse;
+        _pendingVerse = 0;
 
-        Dispatcher.BeginInvoke(
-            new Action(() =>
-            {
-                try
+        // 切頁籤：把那一頁記住的各欄節號優先套回去（換頁籤本來就會重讀整頁）。
+        var tabVerses = _viewModel.PendingScrollVerses;
+        _viewModel.PendingScrollVerses = null;
+
+        if (_viewModel.IsFreeCompare)
+        {
+            var free = _freeAnchors;
+            _freeAnchors = null;
+            _scrollAnchor = null;
+            ScrollHint.Visibility = Visibility.Collapsed;   // 每欄都有捲軸，不需要提示
+
+            // 換章時只有異動的那一欄會重建（Reload 會跳過其他欄），
+            // 其他欄連捲軸都不必碰；異動欄由 StepColumnChapter 的 ColumnVerseLocate 帶到第 1 節。
+            if (!keepPosition && pending == 0 && tabVerses is null) return;
+
+            // 自由對照的捲軸是「每一欄自己的事」：只要記得到各欄的位置就逐欄還原，
+            // 不要因為其中一欄換章就把四欄一起拉回第一節。
+            Dispatcher.BeginInvoke(
+                new Action(() =>
                 {
                     UpdateLayout();   // 先排版，量到的位置才是新的
 
-                    // 切讀法時兩種捲軸的記憶不能互換（一邊是共用清單、一邊是每欄各一個），
-                    // 由 _pendingVerse 指定要對齊那一節，才不會先跳回第 1 節再捲回來。
-                    var pending = _pendingVerse;
-                    _pendingVerse = 0;
-
-                    if (_viewModel.IsFreeCompare)
+                    if (tabVerses is { Count: > 0 })
                     {
-                        var free = _freeAnchors;
-                        _freeAnchors = null;
-                        _scrollAnchor = null;
-
-                        // 自由對照的捲軸是「每一欄自己的事」：只要記得到各欄的位置就逐欄還原，
-                        // 不要因為其中一欄換章就把四欄一起拉回第一節。
-                        if (free is not null) RestoreFreeAnchors(free);
-                        else if (pending > 0)
-                        {
-                            // 剛從對照切過來：各欄顯示的章可能不同，只有真的到那一節的欄會捲。
-                            for (var column = 0; column < _viewModel.Columns.Count; column++)
-                                ScrollColumnToVerse(column, pending);
-                        }
-                        else
-                            foreach (var scroller in FreeScrollers())
-                                scroller.ScrollToTop();
-
-                        ScrollHint.Visibility = Visibility.Collapsed;   // 每欄都有捲軸，不需要提示
-                        return;
+                        for (var column = 0; column < _viewModel.Columns.Count && column < tabVerses.Count; column++)
+                            ScrollColumnToVerse(column, tabVerses[column]);
                     }
-
-                    var anchor = _scrollAnchor;
-                    _scrollAnchor = null;
-                    _freeAnchors = null;
-
-                    if (pending > 0) ScrollToVerse(pending);
-                    else if (keepPosition && anchor is { } kept) RestoreScrollAnchor(kept);
-                    else
+                    else if (pending > 0)
                     {
-                        ReadingScroller.ScrollToTop();
-                        ReadingScroller.ScrollToLeftEnd();
+                        // 剛從對照切過來：各欄顯示的章可能不同，只有真的到那一節的欄會捲。
+                        for (var column = 0; column < _viewModel.Columns.Count; column++)
+                            ScrollColumnToVerse(column, pending);
                     }
-                }
-                finally
-                {
-                    // 同一次 dispatcher 呼叫裡恢復，畫面只會畫出捲好的那一版。
-                    ReadingScroller.Opacity = 1;
-                    FreeColumns.Opacity = 1;
-                }
-            }),
-            DispatcherPriority.Background);
+                    else if (free is not null && keepPosition)
+                        RestoreFreeAnchors(free);
+                }),
+                DispatcherPriority.Background);
+
+            return;
+        }
+
+        var anchor = _scrollAnchor;
+        _scrollAnchor = null;
+        _freeAnchors = null;
+
+        // 同步捲：清單已換成新物件，先排版量位置、在這一輪就捲好，畫面不會先畫出第 1 節再跳。
+        UpdateLayout();
+
+        if (tabVerses is { Count: > 0 } && tabVerses[0] > 0) ScrollToVerse(tabVerses[0]);
+        else if (pending > 0) ScrollToVerse(pending);
+        else if (keepPosition && anchor is { } kept) RestoreScrollAnchor(kept);
+        else
+        {
+            ReadingScroller.ScrollToTop();
+            ReadingScroller.ScrollToLeftEnd();
+        }
     }
 
     /// <summary>換讀法時要對齊的那一節；由 SwitchMode 設定，OnContentReset 用完就清掉。</summary>
@@ -825,7 +1079,223 @@ public partial class MainWindow : Window
 
     private void OnTabClick(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: ReadingTab tab }) _viewModel.ActivateTab(tab);
+        // 剛拖完放開滑鼠時，Button 仍可能送來一個 Click；不要讓「搬位置」變成「切頁籤」。
+        if (_suppressTabClick) return;
+        if (sender is not FrameworkElement { Tag: ReadingTab tab }) return;
+
+        // 先把目前這一頁看到哪一節記下來，切回來才會回到同一個位置。
+        if (!ReferenceEquals(tab, _viewModel.ActiveTab) && _viewModel.ActiveTab is { } current)
+            current.Verses = CaptureTabVerses();
+
+        _viewModel.ActivateTab(tab);
+    }
+
+    /// <summary>把各欄最上面那一節收成清單（對照模式各欄同一段，只記一個）。</summary>
+    private IReadOnlyList<int> CaptureTabVerses()
+    {
+        if (_viewModel.IsFreeCompare)
+        {
+            var verses = new int[Math.Max(1, _viewModel.Columns.Count)];
+            if (CaptureFreeAnchors() is { } anchors)
+                foreach (var (column, anchor) in anchors)
+                    if (column >= 0 && column < verses.Length) verses[column] = anchor.Verse;
+
+            return verses;
+        }
+
+        return [CaptureScrollAnchor()?.Verse ?? 0];
+    }
+
+    /// <summary>開程式時把目前這頁記住的節號捲回來；平常切頁籤由 OnContentReset 處理。</summary>
+    private void RestorePendingScroll()
+    {
+        if (_viewModel.PendingScrollVerses is not { Count: > 0 } verses) return;
+        _viewModel.PendingScrollVerses = null;
+
+        if (_viewModel.IsFreeCompare)
+        {
+            Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    UpdateLayout();
+                    for (var column = 0; column < _viewModel.Columns.Count && column < verses.Count; column++)
+                        ScrollColumnToVerse(column, verses[column]);
+                }),
+                DispatcherPriority.Background);
+            return;
+        }
+
+        UpdateLayout();
+        if (verses[0] > 0) ScrollToVerse(verses[0]);
+    }
+
+    // ── 頁籤拖曳換位 ─────────────────────────────────────────
+
+    private Point _tabDragStart;
+    private ReadingTab? _tabDragCandidate;
+    private bool _tabDragArmed;
+    private bool _suppressTabClick;
+
+    /// <summary>在頁籤上按下：先記住起點，等移動超過門檻才真的開始拖，避免點擊被吃掉。</summary>
+    private void OnTabDragStart(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        if (IsTabCloseButton(e.OriginalSource as DependencyObject)) return;
+
+        _tabDragCandidate = (sender as FrameworkElement)?.DataContext as ReadingTab;
+        _tabDragStart = e.GetPosition(this);
+        _tabDragArmed = _tabDragCandidate is not null;
+    }
+
+    private void OnTabDragMove(object sender, MouseEventArgs e)
+    {
+        if (!_tabDragArmed) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _tabDragArmed = false;
+            _tabDragCandidate = null;
+            return;
+        }
+
+        var point = e.GetPosition(this);
+        if (Math.Abs(point.X - _tabDragStart.X) < 6 && Math.Abs(point.Y - _tabDragStart.Y) < 6) return;
+
+        _tabDragArmed = false;
+        var tab = _tabDragCandidate;
+        _tabDragCandidate = null;
+        if (tab is null) return;
+
+        _suppressTabClick = true;
+        tab.IsDragging = true;
+        try
+        {
+            DragDrop.DoDragDrop(
+                (DependencyObject)sender,
+                new DataObject(typeof(ReadingTab), tab),
+                DragDropEffects.Move);
+        }
+        finally
+        {
+            tab.IsDragging = false;
+            HideTabDropIndicator();
+
+            // Click 與 DragDrop 的收尾順序不一定；留一小段時間擋掉誤觸的切換。
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                _suppressTabClick = false;
+            };
+            timer.Start();
+        }
+    }
+
+    private void OnTabDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(typeof(ReadingTab))) return;
+
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+
+        var index = GetTabInsertIndex(e.GetPosition(TabsHost));
+        ShowTabDropIndicator(index);
+        AutoScrollTabs(e.GetPosition(TabsScroller));
+    }
+
+    private void OnTabDragLeave(object sender, DragEventArgs e) => HideTabDropIndicator();
+
+    private void OnTabDrop(object sender, DragEventArgs e)
+    {
+        HideTabDropIndicator();
+        if (e.Data.GetData(typeof(ReadingTab)) is not ReadingTab tab) return;
+
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+
+        var index = GetTabInsertIndex(e.GetPosition(TabsHost));
+        _viewModel.MoveTab(tab, index);
+    }
+
+    /// <summary>把游標 x 換成插入位置（0…頁籤數）：落在某一頁左半邊就插在它前面。</summary>
+    private int GetTabInsertIndex(Point point)
+    {
+        for (var index = 0; index < TabsHost.Items.Count; index++)
+        {
+            var bounds = TabBounds(index);
+            if (bounds.IsEmpty) continue;
+            if (point.X < bounds.Left + bounds.Width / 2) return index;
+        }
+
+        return TabsHost.Items.Count;
+    }
+
+    private Rect TabBounds(int index)
+    {
+        if (TabsHost.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement container) return Rect.Empty;
+
+        try
+        {
+            return container.TransformToAncestor(TabsHost)
+                .TransformBounds(new Rect(container.RenderSize));
+        }
+        catch (InvalidOperationException)
+        {
+            return Rect.Empty;
+        }
+    }
+
+    private void ShowTabDropIndicator(int index)
+    {
+        var count = TabsHost.Items.Count;
+        double x;
+
+        if (count == 0)
+        {
+            x = 0;
+        }
+        else if (index >= count)
+        {
+            var last = TabBounds(count - 1);
+            x = last.IsEmpty ? 0 : last.Right;
+        }
+        else
+        {
+            var target = TabBounds(index);
+            x = target.IsEmpty ? 0 : target.Left;
+        }
+
+        TabDropIndicator.Margin = new Thickness(Math.Max(0, x - 1), 0, 0, 0);
+        TabDropIndicator.Visibility = Visibility.Visible;
+    }
+
+    private void HideTabDropIndicator() => TabDropIndicator.Visibility = Visibility.Collapsed;
+
+    /// <summary>拖到頁籤列左右邊緣時自動捲動，頁籤很多時才搬得到遠方。</summary>
+    private void AutoScrollTabs(Point point)
+    {
+        const double edge = 28;
+        const double step = 18;
+
+        if (point.X < edge)
+        {
+            TabsScroller.ScrollToHorizontalOffset(Math.Max(0, TabsScroller.HorizontalOffset - step));
+        }
+        else if (point.X > TabsScroller.ActualWidth - edge)
+        {
+            TabsScroller.ScrollToHorizontalOffset(
+                Math.Min(TabsScroller.ScrollableWidth, TabsScroller.HorizontalOffset + step));
+        }
+    }
+
+    private static bool IsTabCloseButton(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is Button button && AutomationProperties.GetAutomationId(button) == "TabClose") return true;
+            source = source is Visual ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source);
+        }
+
+        return false;
     }
 
     /// <summary>頁籤的 ×：兩段式確認，第一次只變「確定？」，四秒內再按同一顆才關閉。</summary>
@@ -886,10 +1356,19 @@ public partial class MainWindow : Window
     /// </summary>
     private void SwitchMode(ReadingMode mode)
     {
+        // 查詢或標記蓋著閱讀區時，切讀法就是「回去讀經文」：順手把面板收掉。
+        CloseReadingOverlays();
         if (_viewModel.Mode == mode) return;
 
         _pendingVerse = TopVerseOfFirstColumn();
         _viewModel.Mode = mode;
+    }
+
+    /// <summary>切讀法／欄數前先收起查詢與標記面板，按了就回到經文。</summary>
+    private void CloseReadingOverlays()
+    {
+        _viewModel.CloseSearch();
+        _viewModel.CloseMarkPanel();
     }
 
     /// <summary>目前第 1 欄最上面那一節：自由模式看第 1 欄自己的捲軸，對照模式看共用的清單。</summary>
@@ -927,6 +1406,8 @@ public partial class MainWindow : Window
 
     private void ChangeColumnCount(int count)
     {
+        // 同一個理由：從查詢或標記面板按欄數，先回到經文再談排版。
+        CloseReadingOverlays();
         if (_viewModel.ColumnCount == count) return;
 
         RememberScroll();
@@ -1182,6 +1663,9 @@ public partial class MainWindow : Window
 
     private void SaveSettings()
     {
+        // 關程式前也要把目前這頁看到哪一節收進設定，下次開起來才回到同一個位置。
+        if (_viewModel.ActiveTab is { } active) active.Verses = CaptureTabVerses();
+
         var bounds = WindowState == WindowState.Normal
             ? new Rect(Left, Top, ActualWidth, ActualHeight)
             : RestoreBounds;

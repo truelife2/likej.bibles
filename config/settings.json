@@ -1,52 +1,76 @@
 {
-  "Reference": "以賽亞書 45",
+  "Reference": "詩篇 91",
   "LeftVersion": "rcuv",
   "RightVersion": "rcuv",
   "IsComparing": false,
   "Mode": "free",
   "RightReference": "詩篇 23",
-  "FontSize": 19,
+  "FontSize": 25,
   "FontFamily": "serif",
   "Bold": false,
-  "Width": 0,
+  "Width": 1344,
   "Tabs": [
     {
-      "Reference": "以賽亞書 45",
+      "Reference": "詩篇 91",
       "LeftVersion": "rcuv",
       "RightVersion": "rcuv",
       "Mode": "free",
       "RightReference": "詩篇 23",
       "ColumnCount": 2,
       "References": [
-        "以賽亞書 45",
+        "詩篇 91",
         "詩篇 23"
       ],
       "Versions": [
         "rcuv",
         "rcuv"
+      ],
+      "Verses": [
+        1,
+        1
       ]
     },
     {
-      "Reference": "傳道書 12",
+      "Reference": "以賽亞書 45",
       "LeftVersion": "rcuv",
-      "RightVersion": "rcuv",
-      "Mode": "free",
-      "RightReference": "以斯帖記 9",
-      "ColumnCount": 2,
+      "RightVersion": "tcv2019",
+      "Mode": "compare",
+      "RightReference": null,
+      "ColumnCount": 1,
       "References": [
-        "傳道書 12",
-        "以斯帖記 9"
+        "以賽亞書 45"
       ],
       "Versions": [
-        "rcuv",
         "rcuv"
+      ],
+      "Verses": [
+        1
+      ]
+    },
+    {
+      "Reference": "約翰福音 13",
+      "LeftVersion": "rcuv1",
+      "RightVersion": "recover",
+      "Mode": "compare",
+      "RightReference": "約翰福音 13",
+      "ColumnCount": 2,
+      "References": [
+        "約翰福音 13",
+        "約翰福音 13"
+      ],
+      "Versions": [
+        "rcuv1",
+        "recover"
+      ],
+      "Verses": [
+        1
       ]
     }
   ],
   "ActiveTab": 0,
-  "Height": 0,
-  "Left": 575,
-  "Top": 169,
+  "Height": 851,
+  "Left": 407,
+  "Top": 150,
   "Maximized": false,
   "Marks": [
     {
@@ -63,13 +87,87 @@
       "Reference": "以賽亞書 45:3",
       "Level": 5,
       "Text": "我要將暗中的寶物和隱藏的財富賜給你， 使你知道提名召你的 就是我－耶和華，以色列的上帝。"
+    },
+    {
+      "Reference": "以弗所書 2:8",
+      "Level": 3,
+      "Text": "你們得救是本乎恩，也因着信；這並不是出於自己，而是上帝所賜的；"
+    },
+    {
+      "Reference": "以弗所書 2:9",
+      "Level": 3,
+      "Text": "也不是出於行為，免得有人自誇。"
+    },
+    {
+      "Reference": "約翰福音 3:16",
+      "Level": 1,
+      "Text": "「神愛世人，甚至將他獨一的兒子賜給他們，叫一切信他的人不致滅亡，反得永生。"
     }
   ],
-  "RecentQueries": [
-    "隱藏",
-    "盼望",
-    "創世記 3",
-    "詩篇 23"
+  "MarkSpans": [
+    {
+      "Reference": "約翰福音 12:24",
+      "Version": "rcuv1",
+      "Text": "一粒麥子不落在地裏死了，仍舊是一粒；若是死了，就結出許多子粒來。",
+      "Level": 1,
+      "Start": 11
+    }
   ],
-  "SearchVersion": "rcuv"
+  "MarkCategoryNames": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "MarkCategoryVisible": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+  ],
+  "MarkShowChapters": false,
+  "MarkShowVerses": true,
+  "MarkShowSpans": true,
+  "RecentQueries": [
+    "神愛世人",
+    "布",
+    "雅各",
+    "詩篇 23",
+    "本乎恩",
+    "隱藏",
+    "盼望"
+  ],
+  "SearchVersion": "rcuv1"
 }

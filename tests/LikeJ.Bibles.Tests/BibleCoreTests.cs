@@ -84,6 +84,26 @@ public class BibleReferenceTests
     }
 
     [Fact]
+    public void Finds_deuterocanon_books_by_short_name_and_full_name()
+    {
+        Assert.Equal("以諾一書", BibleBooks.Find("以諾")?.Name);
+        Assert.Equal("禧年書", BibleBooks.Find("禧年書")?.Name);
+        Assert.True(BibleBooks.Find("禧年")?.IsDeuterocanon);
+        Assert.Equal(BibleSection.Deuterocanon, BibleBooks.Find("以諾一書")?.Section);
+    }
+
+    [Fact]
+    public void Deuterocanon_reference_uses_its_own_chapter_count()
+    {
+        var enoch = BibleReference.TryParse("以諾一書 108:1");
+
+        Assert.NotNull(enoch);
+        Assert.Equal((108, 1), (enoch.Chapter, enoch.FromVerse));
+        Assert.Null(BibleReference.TryParse("以諾一書 109:1"));
+        Assert.Null(BibleReference.TryParse("禧年書 51:1"));
+    }
+
+    [Fact]
     public void Splits_multiple_references()
     {
         var references = BibleReference.ParseMany("創1:1-5；詩23 太5:3");
@@ -136,6 +156,31 @@ public class BibleNavigationTests
     public void There_is_nothing_before_genesis_1()
     {
         Assert.Null(BibleBooks.Previous(BibleBooks.All[0], 1));
+    }
+
+    [Fact]
+    public void Deuterocanon_navigation_stays_inside_the_same_work()
+    {
+        var enoch = BibleBooks.Find("以諾一書")!;
+
+        var next = BibleBooks.Next(enoch, 107);
+
+        Assert.NotNull(next);
+        Assert.Equal(("以諾一書", 108), (next.Value.Book.Name, next.Value.Chapter));
+        Assert.Null(BibleBooks.Next(enoch, enoch.Chapters));
+        Assert.Null(BibleBooks.Previous(enoch, 1));
+
+        // 正典最後一卷仍不跨到次經。
+        var revelation = BibleBooks.All[^1];
+        Assert.Null(BibleBooks.Next(revelation, revelation.Chapters));
+    }
+
+    [Fact]
+    public void Deuterocanon_sorts_after_the_canon()
+    {
+        Assert.Equal(66, BibleBooks.IndexOf(BibleBooks.Find("以諾一書")!));
+        Assert.Equal(67, BibleBooks.IndexOf(BibleBooks.Find("禧年書")!));
+        Assert.Equal(65, BibleBooks.IndexOf(BibleBooks.All[^1]));
     }
 }
 
@@ -225,7 +270,31 @@ public class BibleVersionTests
     [Fact]
     public void Prints_its_name_for_pickers_and_automation()
     {
-        Assert.Equal("和合本（2010）", BibleRepository.Versions[1].ToString());
+        Assert.Equal("和合本（2010，上帝版）", BibleRepository.FindVersion("rcuv")!.ToString());
+    }
+
+    [Fact]
+    public void Only_offers_the_editions_that_contain_the_book()
+    {
+        var genesis = BibleBooks.Find("創")!;
+        var enoch = BibleBooks.Find("以諾一書")!;
+
+        Assert.Equal(9, BibleRepository.VersionsFor(genesis).Count);
+        Assert.All(BibleRepository.VersionsFor(genesis), version => Assert.Equal(BibleCorpus.Canon, version.Corpus));
+
+        Assert.Equal(["enoch_zh", "enoch_charles1917"], BibleRepository.VersionsFor(enoch).Select(version => version.Code));
+        Assert.All(BibleRepository.VersionsFor(enoch), version => Assert.Equal(BibleCorpus.Deuterocanon, version.Corpus));
+    }
+
+    [Fact]
+    public void Finds_deuterocanon_editions_by_code()
+    {
+        var version = BibleRepository.FindVersion("jubilees_charles1917");
+
+        Assert.NotNull(version);
+        Assert.Equal("禧年書（Charles 1917）", version.Name);
+        Assert.True(version.Contains(BibleBooks.Find("禧年")!));
+        Assert.False(version.Contains(BibleBooks.All[0]));
     }
 }
 public class BibleFontsTests

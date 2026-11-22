@@ -58,4 +58,31 @@ public class BibleSearchTests
         Assert.NotEmpty(hits);
         Assert.Contains(hits, hit => hit.Book.Name == "民數記" && hit.Label.Contains('–'));
     }
+
+    [Fact]
+    public void Deuterocanon_group_searches_every_work_of_that_language()
+    {
+        var scope = BibleRepository.FindSearchScope("deuterocanon_zh");
+        Assert.NotNull(scope);
+
+        var hits = BibleSearch.Search(Repository, scope!, "神", limit: int.MaxValue);
+
+        Assert.Contains(hits, hit => hit.Book.Name == "以諾一書");
+        Assert.Contains(hits, hit => hit.Book.Name == "禧年書");
+        // 每一筆都要標出自哪個版本，點結果才知道該開哪一本。
+        Assert.All(hits, hit => Assert.EndsWith("_zh", hit.Version));
+    }
+
+    [Fact]
+    public void Canon_scope_stays_in_the_canon()
+    {
+        var scope = BibleRepository.FindSearchScope("rcuv");
+        Assert.NotNull(scope);
+
+        var hits = BibleSearch.Search(Repository, scope!, "神", limit: 20);
+
+        Assert.NotEmpty(hits);
+        Assert.All(hits, hit => Assert.False(hit.Book.IsDeuterocanon));
+        Assert.All(hits, hit => Assert.Equal("rcuv", hit.Version));
+    }
 }

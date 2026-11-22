@@ -28,6 +28,7 @@ public sealed class VerseLine : INotifyPropertyChanged
 {
     private bool _isSelected;
     private int _markLevel;
+    private IReadOnlyList<VerseSpan> _highlights = [];
 
     public VerseLine(int column, string label, string text)
     {
@@ -61,7 +62,7 @@ public sealed class VerseLine : INotifyPropertyChanged
         }
     }
 
-    /// <summary>標記層級 1–5；0 表示沒有標記。</summary>
+    /// <summary>標記分類 1–20；0 表示沒有標記。</summary>
     public int MarkLevel
     {
         get => _markLevel;
@@ -71,6 +72,19 @@ public sealed class VerseLine : INotifyPropertyChanged
 
             _markLevel = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MarkLevel)));
+        }
+    }
+
+    /// <summary>這一節裡的字詞標記；空清單表示沒有，改變時畫面重建那一段文字。</summary>
+    public IReadOnlyList<VerseSpan> Highlights
+    {
+        get => _highlights;
+        set
+        {
+            if (ReferenceEquals(_highlights, value)) return;
+
+            _highlights = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Highlights)));
         }
     }
 
@@ -87,6 +101,7 @@ public sealed class VerseCell : INotifyPropertyChanged
 {
     private bool _isSelected;
     private int _markLevel;
+    private IReadOnlyList<VerseSpan> _highlights = [];
 
     public VerseCell(int column, int verse, string label, string text, bool showDivider)
     {
@@ -120,7 +135,7 @@ public sealed class VerseCell : INotifyPropertyChanged
         }
     }
 
-    /// <summary>標記層級 1–5；0 表示沒有標記。畫面上是不同深淺的底色。</summary>
+    /// <summary>標記分類 1–20；0 表示沒有標記。畫面上是不同色系的淡底色。</summary>
     public int MarkLevel
     {
         get => _markLevel;
@@ -132,6 +147,19 @@ public sealed class VerseCell : INotifyPropertyChanged
         }
     }
 
+    /// <summary>這一節裡的字詞標記；空清單表示沒有，改變時畫面重建那一段文字。</summary>
+    public IReadOnlyList<VerseSpan> Highlights
+    {
+        get => _highlights;
+        set
+        {
+            if (ReferenceEquals(_highlights, value)) return;
+
+            _highlights = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Highlights)));
+        }
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -139,19 +167,162 @@ public sealed class VerseCell : INotifyPropertyChanged
 public sealed record VerseRowView(IReadOnlyList<VerseCell> Cells);
 
 /// <summary>
-/// 標記面板裡的一列：參照（節是「書名 章:節」、整章是「書名 章」）、層級 1–5、經文。
+/// 一類標記（1–20）：名稱可改、可勾選是否列在面板。名稱空白時顯示「分類 N」。
+/// 改名與勾選都會通知 ViewModel 重算清單（見 MainViewModel 的訂閱）。
 /// </summary>
-public sealed record MarkRow(string Reference, int Level, string Text)
+public sealed class MarkCategoryItem : INotifyPropertyChanged
 {
-    /// <summary>整章的標記不帶節號，參考字串裡不會有冒號。</summary>
-    public bool IsChapter => !Reference.Contains(':');
+    private string _name;
+    private bool _isVisible;
+    private bool _isRenaming;
+    private string _editName;
 
-    /// <summary>面板上顯示的參照；整章多寫「整章」兩個字，免得被當成第幾節。</summary>
+    public MarkCategoryItem(int number, string? name = null)
+    {
+        Number = number;
+        _name = (name ?? string.Empty).Trim();
+        _editName = _name;
+    }
+
+    /// <summary>分類編號 1–20；畫面上的色塊與存檔的 Level 都用這個。</summary>
+    public int Number { get; }
+
+    /// <summary>自訂名稱；存檔時原樣寫回，空白表示沒命名。</summary>
+    public string Name
+    {
+        get => _name;
+        set
+        {
+            var text = (value ?? string.Empty).Trim();
+            if (_name == text) return;
+
+            _name = text;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayName)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Caption)));
+        }
+    }
+
+    /// <summary>面板與右鍵選單顯示的文字：沒命名就退回「分類 N」。</summary>
+    public string DisplayName => _name.Length == 0 ? $"分類 {Number}" : _name;
+
+    private int _count;
+
+    /// <summary>這一類目前有幾筆標記（整章＋整節＋文字標記）。</summary>
+    public int Count => _count;
+
+    /// <summary>面板上的名稱＋筆數；沒有標記就只寫名稱，免得整排都是「（0）」。</summary>
+    public string Caption => _count <= 0 ? DisplayName : $"{DisplayName}（{_count}）";
+
+    /// <summary>由 ViewModel 在重算標記清單時更新；數字沒變就不發通知。</summary>
+    internal void SetCount(int count)
+    {
+        if (_count == count) return;
+
+        _count = count;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Count)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Caption)));
+    }
+
+    /// <summary>清單是否列出這一類；全部不勾＝全部顯示（沿用舊五層級的規則）。</summary>
+    public bool IsVisible
+    {
+        get => _isVisible;
+        set
+        {
+            if (_isVisible == value) return;
+
+            _isVisible = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsVisible)));
+        }
+    }
+
+    /// <summary>面板上的名稱正在編輯（顯示 TextBox 取代勾選框）。</summary>
+    public bool IsRenaming
+    {
+        get => _isRenaming;
+        set
+        {
+            if (_isRenaming == value) return;
+
+            _isRenaming = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRenaming)));
+        }
+    }
+
+    /// <summary>編輯中的暫存名稱；按 Esc 取消時不會動到 <see cref="Name"/>。</summary>
+    public string EditName
+    {
+        get => _editName;
+        set
+        {
+            if (_editName == value) return;
+
+            _editName = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EditName)));
+        }
+    }
+
+    public void BeginRename()
+    {
+        EditName = _name;
+        IsRenaming = true;
+    }
+
+    public void CommitRename()
+    {
+        Name = EditName;
+        IsRenaming = false;
+    }
+
+    public void CancelRename()
+    {
+        EditName = _name;
+        IsRenaming = false;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>
+/// 標記面板裡的一列：參照（節是「書名 章:節」、整章是「書名 章」）、分類 1–20、經文。
+/// 字詞標記另外帶 <see cref="Id"/>、<see cref="Span"/> 與 <see cref="Version"/>；
+/// 三者在整節／整章標記時都是空字串，<see cref="IsSpan"/> 就是「這一列是字詞」。
+/// </summary>
+public sealed record MarkRow(string Reference, int Level, string Text, string Category = "")
+{
+    /// <summary>字詞標記的內部識別碼（譯本｜參照｜起始位置）；整節標記是空字串。</summary>
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>標記的那幾個字；整節／整章標記是空字串。</summary>
+    public string Span { get; init; } = string.Empty;
+
+    /// <summary>字詞標記所屬的譯本代號（字詞分譯本，不跨版本對應）。</summary>
+    public string Version { get; init; } = string.Empty;
+
+    /// <summary>存檔時的起始位置；只是提示，經文改過就靠 <see cref="Span"/> 重新找。</summary>
+    public int SpanStart { get; init; }
+
+    /// <summary>文字標記所屬譯本的顯示名稱；整節／整章標記沒有譯本，回空字串。</summary>
+    public string VersionLabel => !IsSpan
+        ? string.Empty
+        : BibleRepository.FindVersion(Version)?.Name ?? Version;
+
+    public bool IsSpan => Id.Length > 0;
+
+    /// <summary>整章的標記不帶節號，參考字串裡不會有冒號。</summary>
+    public bool IsChapter => !IsSpan && !Reference.Contains(':');
+
+    /// <summary>面板上顯示的參照；整章多寫「整章」。
+    /// 字詞標記不必在這裡重寫那幾個字——右邊的整節經文已經把他們上色了。</summary>
     public string Caption => IsChapter ? $"{Reference} 整章" : Reference;
+
+    /// <summary>面板上的分類名稱；舊資料沒帶名稱時退回「分類 N」。</summary>
+    public string CategoryLabel => string.IsNullOrWhiteSpace(Category) ? $"分類 {Level}" : Category;
 
     /// <summary>舊檔的節標記可能沒存到經文，面板才需要「（沒有存到經文）」的淡色提示；
     /// 章標記本來就沒有經文，不要冒出那句話。</summary>
-    public bool ShowsMissingTextHint => !IsChapter && string.IsNullOrEmpty(Text);
+    public bool ShowsMissingTextHint => !IsChapter && !IsSpan && string.IsNullOrEmpty(Text);
 }
 
 /// <summary>
@@ -173,6 +344,7 @@ public sealed record SearchHitRow(SearchHit Hit, int MarkLevel)
 public sealed class VerseColumn : INotifyPropertyChanged
 {
     private BibleVersion _version;
+    private IReadOnlyList<BibleVersion> _availableVersions = BibleRepository.Versions;
     private bool _showsChapter;
     private bool _showsVerseRange;
     private BibleBook? _book;
@@ -201,6 +373,12 @@ public sealed class VerseColumn : INotifyPropertyChanged
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    /// <summary>
+    /// 這一欄目前這卷書可選的版本：正典是九個譯本，次經只有該作品的中文／英文版。
+    /// 由 ViewModel 在換卷後同步；下拉只列出這裡的版本，才不會選到讀出來是空白的譯本。
+    /// </summary>
+    public IReadOnlyList<BibleVersion> AvailableVersions => _availableVersions;
 
     /// <summary>這一欄要不要畫卷章列：對照只有第一欄，自由對照每一欄都要。</summary>
     public bool ShowsChapter
@@ -312,6 +490,21 @@ public sealed class VerseColumn : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Version)));
     }
 
+    /// <summary>換卷後更新下拉清單；目前版本不在清單時由 ViewModel 先換掉。</summary>
+    internal void SetAvailableVersions(IReadOnlyList<BibleVersion> versions)
+    {
+        if (versions.Count == 0) return;
+        if (versions.Count == _availableVersions.Count &&
+            versions.Select(version => version.Code)
+                .SequenceEqual(_availableVersions.Select(version => version.Code)))
+        {
+            return;
+        }
+
+        _availableVersions = versions;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AvailableVersions)));
+    }
+
     /// <summary>由 ViewModel 在重讀後設定這一欄讀到哪裡（書名、章號、上下章）。</summary>
     internal void SetPosition(BibleBook? book, int chapter)
     {
@@ -325,13 +518,20 @@ public sealed class VerseColumn : INotifyPropertyChanged
     }
 
     /// <summary>由 ViewModel 在重讀後設定這一欄的經文。</summary>
-    internal void SetContents(IReadOnlyList<BibleVerse> verses, IReadOnlyList<VerseLine> lines)
+    internal void SetContents(IReadOnlyList<BibleVerse> verses, IReadOnlyList<VerseLine> lines, string contentKey)
     {
+        ContentKey = contentKey;
         _verses = verses;
         _lines = lines;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Verses)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Lines)));
     }
+
+    /// <summary>
+    /// 這一欄目前內容的代號（譯本＋卷章＋節範圍）。自由對照換某一欄的章時，
+    /// 其他欄的代號不變，就不必重建——重建會讓整個清單換一批物件、閃一下。
+    /// </summary>
+    internal string ContentKey { get; private set; } = string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -361,6 +561,7 @@ public sealed class ReadingTab : INotifyPropertyChanged
     private string _title = string.Empty;
     private bool _isActive;
     private bool _canClose;
+    private bool _isDragging;
 
     public string? Reference { get; set; }
 
@@ -381,6 +582,12 @@ public sealed class ReadingTab : INotifyPropertyChanged
     /// <summary>每一欄的譯本代碼。</summary>
     public IReadOnlyList<string>? Versions { get; set; }
 
+    /// <summary>
+    /// 每一欄最上面那一節（0＝沒記錄）。由畫面量、切頁籤前寫回；
+    /// 切回來時沿用同一節，比像素位置耐得住字級與視窗大小改變。
+    /// </summary>
+    public IReadOnlyList<int>? Verses { get; set; }
+
     /// <summary>頁籤上的字，例如「創世記 1:1–5」。太長由畫面截斷。</summary>
     public string Title
     {
@@ -399,6 +606,13 @@ public sealed class ReadingTab : INotifyPropertyChanged
     {
         get => _canClose;
         set => Set(ref _canClose, value);
+    }
+
+    /// <summary>正在被拖曳：畫面把這一頁壓淡，提示它是被搬動的那一個。</summary>
+    public bool IsDragging
+    {
+        get => _isDragging;
+        set => Set(ref _isDragging, value);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -423,10 +637,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly string? _dataRoot;
 
     private string _lookupText;
-    private BibleVersion _leftVersion = BibleRepository.Versions[0];
-    private BibleVersion _rightVersion = BibleRepository.Versions[1];
-    private BibleVersion _thirdVersion = BibleRepository.Versions[2];
-    private BibleVersion _fourthVersion = BibleRepository.Versions[3];
+    private BibleVersion _leftVersion = DefaultVersion("ttvhl2021");
+    private BibleVersion _rightVersion = DefaultVersion("rcuv");
+    private BibleVersion _thirdVersion = DefaultVersion("rcuv1");
+    private BibleVersion _fourthVersion = DefaultVersion("tcv2019");
     private readonly System.Collections.ObjectModel.ObservableCollection<VerseColumn> _columns = [];
     private int _columnCount = 2;
 
@@ -463,6 +677,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private BibleBook _indexBook = BibleBooks.All[0];
     private IReadOnlyList<BookEntry> _oldTestament = [];
     private IReadOnlyList<BookEntry> _newTestament = [];
+    private IReadOnlyList<BookEntry> _deuterocanon = [];
     private IReadOnlyList<ChapterEntry> _indexChapters = [];
 
     private string _currentReferenceText = string.Empty;
@@ -477,7 +692,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private int _activeTabIndex;
 
     /// <summary>全文搜尋查哪一個譯本；跟閱讀欄的譯本分開，換了不必動畫面。</summary>
-    private BibleVersion _searchVersion = BibleRepository.Versions[0];
+    private SearchScope _searchVersion = BibleRepository.FindSearchScope("ttvhl2021") ?? BibleRepository.SearchScopes[0];
 
     private FontChoice _fontChoice = FontChoices[0];
     private double _readingFontSize = BaseFontSize;
@@ -509,12 +724,36 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _readingFontSize = ClampFontSize(settings.FontSize ?? BaseFontSize);
         _isBold = settings.Bold ?? false;
 
-        // 經文標記：只有 1–5 級才算有效資料，壞值直接略過。
+        // 經文標記：只有 1–20 類才算有效資料，壞值直接略過。
         foreach (var mark in settings.Marks ?? [])
         {
-            if (mark.Level is < 1 or > 5 || string.IsNullOrWhiteSpace(mark.Reference)) continue;
+            if (mark.Level is < 1 or > MarkCategoryCount || string.IsNullOrWhiteSpace(mark.Reference)) continue;
             _marks[mark.Reference] = (mark.Level, mark.Text ?? string.Empty);
         }
+
+        // 字詞標記：分譯本，同一節可以有好多筆；缺譯本、缺字的舊資料就不收。
+        foreach (var span in settings.MarkSpans ?? [])
+        {
+            if (span.Level is < 1 or > MarkCategoryCount) continue;
+            if (string.IsNullOrWhiteSpace(span.Reference) || string.IsNullOrWhiteSpace(span.Version)) continue;
+            if (string.IsNullOrEmpty(span.Text)) continue;
+            _spans[SpanKey(span)] = span with { Start = Math.Max(0, span.Start) };
+        }
+
+        // 20 類標記的名稱與篩選狀態：舊檔沒有就用「分類 N」、預設全部勾選（＝全部顯示）。
+        for (var index = 0; index < MarkCategoryCount; index++)
+        {
+            var name = settings.MarkCategoryNames is { } names && index < names.Count ? names[index] : null;
+            var visible = settings.MarkCategoryVisible is { } flags && index < flags.Count ? flags[index] : false;
+            var category = new MarkCategoryItem(index + 1, name) { IsVisible = visible };
+            category.PropertyChanged += OnMarkCategoryChanged;
+            _markCategories.Add(category);
+        }
+
+        // 標記清單的三種型態開關；舊檔沒有這個欄位就全部顯示。
+        _showChapterMarks = settings.MarkShowChapters ?? false;
+        _showVerseMarks = settings.MarkShowVerses ?? false;
+        _showSpanMarks = settings.MarkShowSpans ?? false;
 
         // 最近查詢：空白略過、重複的只留最前面一筆（舊檔可能有重複），最多 20 筆。
         foreach (var query in settings.RecentQueries ?? [])
@@ -586,10 +825,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_COLUMNS"), out var columns))
             _columnCount = Math.Clamp(columns, 1, 4);
 
-        // 搜尋版本：先看上次查詢記住的譯本，沒有才跟著第一欄走；之後在下拉換掉不影響閱讀欄。
+        // 搜尋版本：先看上次查詢記住的範圍，沒有才跟著第一欄走；之後在下拉換掉不影響閱讀欄。
         // 放在環境變數覆寫之後，否則 LIKEJ_BIBLES_LEFT=kjv 時搜尋會停在舊譯本。
-        _searchVersion = BibleRepository.Versions.FirstOrDefault(version => version.Code == settings.SearchVersion)
-            ?? _leftVersion;
+        _searchVersion = BibleRepository.FindSearchScope(settings.SearchVersion)
+            ?? BibleRepository.FindSearchScope(_leftVersion.Code)
+            ?? BibleRepository.SearchScopes[0];
 
         // 標頭欄位先建好，LoadReference 之後才有經文可排。
         RebuildColumns();
@@ -621,8 +861,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     // ── 譯本 ─────────────────────────────────────────────────
 
-    /// <summary>可切換的七個譯本；每一欄的譯本下拉與搜尋版本下拉都綁這份清單。</summary>
-    public IReadOnlyList<BibleVersion> Versions => BibleRepository.Versions;
+    /// <summary>
+    /// 搜尋版本下拉：正典九個譯本，加上「次經（中文）」「次經（英文）」兩個群組。
+    /// 每一欄的譯本下拉改綁 <see cref="VerseColumn.AvailableVersions"/>，這裡只給搜尋版本下拉用。
+    /// </summary>
+    public IReadOnlyList<SearchScope> SearchScopes => BibleRepository.SearchScopes;
 
     /// <summary>左欄譯本；換了就地重讀同一段經文。</summary>
     public BibleVersion LeftVersion
@@ -782,7 +1025,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>把某一欄換成指定譯本（下拉選單的入口）。</summary>
     private void SetColumnVersion(VerseColumn column, BibleVersion version)
     {
-        switch (column.Index)
+        StoreColumnVersion(column.Index, version);
+        Reload();
+    }
+
+    /// <summary>記住某一欄的譯本並通知標頭；不重讀（Reload 自己決定何時讀）。</summary>
+    private void StoreColumnVersion(int index, BibleVersion version)
+    {
+        switch (index)
         {
             case 0:
                 _leftVersion = version;
@@ -801,8 +1051,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(FourthVersion));
                 break;
         }
-
-        Reload();
     }
 
     /// <summary>對照／自由對照；欄數另外調，換讀法不動欄數。</summary>
@@ -926,19 +1174,42 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 ColumnCount = tab.ColumnCount,
                 Versions = tab.Versions,
                 References = tab.References,
+                Verses = tab.Verses,
             })
             .ToList(),
         ActiveTab = _activeTabIndex,
         Marks = _marks
             .Select(mark => new MarkEntry(mark.Key, mark.Value.Level, mark.Value.Text))
             .ToList(),
+        MarkSpans = _spans.Values.ToList(),
+        MarkCategoryNames = _markCategories.Select(category => category.Name).ToList(),
+        MarkCategoryVisible = _markCategories.Select(category => category.IsVisible).ToList(),
+        MarkShowChapters = _showChapterMarks,
+        MarkShowVerses = _showVerseMarks,
+        MarkShowSpans = _showSpanMarks,
         RecentQueries = _recentQueries.ToList(),
         SearchVersion = _searchVersion.Code,
     };
 
-    // ── 經文標記（五層級） ───────────────────────────────────
+    // ── 經文標記（20 類） ────────────────────────────────────
+
+    /// <summary>標記分類總數；舊資料的 1–5 直接對應前五類，不必搬家。</summary>
+    public const int MarkCategoryCount = 20;
 
     private readonly Dictionary<string, (int Level, string Text)> _marks = [];
+
+    /// <summary>
+    /// 字詞標記：鑰匙是「譯本｜參照｜起始位置」。字詞是跟著該譯本那一段文字跑的，
+    /// 換譯本就不會硬套到別的譯文上（使用者原話：「標在那就那裡的就好」）。
+    /// </summary>
+    private readonly Dictionary<string, MarkSpanEntry> _spans = [];
+
+    private static string SpanKey(MarkSpanEntry span) => $"{span.Version}|{span.Reference}|{span.Start}";
+
+    private readonly List<MarkCategoryItem> _markCategories = [];
+
+    /// <summary>面板標頭的 20 類：名稱可改、勾選狀態會存檔。</summary>
+    public IReadOnlyList<MarkCategoryItem> MarkCategories => _markCategories;
 
     private bool _isMarkPanelOpen;
 
@@ -946,50 +1217,44 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private int? _markPickColumn;
 
     /// <summary>
-    /// 面板要列出哪幾個層級（預設全不勾＝全部顯示）。勾了就只列勾選的層級；
-    /// 全部取消又回到「全部顯示」。只影響清單顯示，經文上的標記顏色不受影響。
+    /// 勾選或取消某一類的顯示（index 為 0–19，對應分類 1–20）。
+    /// 全部不勾＝全部顯示；只影響清單，經文上的標記顏色不受影響。
     /// </summary>
-    private readonly bool[] _markLevelsVisible = [false, false, false, false, false];
-
-    public bool ShowMarkLevel1 { get => _markLevelsVisible[0]; set => SetMarkLevelVisible(0, value); }
-
-    public bool ShowMarkLevel2 { get => _markLevelsVisible[1]; set => SetMarkLevelVisible(1, value); }
-
-    public bool ShowMarkLevel3 { get => _markLevelsVisible[2]; set => SetMarkLevelVisible(2, value); }
-
-    public bool ShowMarkLevel4 { get => _markLevelsVisible[3]; set => SetMarkLevelVisible(3, value); }
-
-    public bool ShowMarkLevel5 { get => _markLevelsVisible[4]; set => SetMarkLevelVisible(4, value); }
-
-    /// <summary>勾選或取消某一層級的顯示（index 為 0–4，對應 L1–L5）。</summary>
     public void SetMarkLevelVisible(int index, bool visible)
     {
-        if (_markLevelsVisible[index] == visible) return;
+        if (index < 0 || index >= _markCategories.Count) return;
+        _markCategories[index].IsVisible = visible;
+    }
 
-        _markLevelsVisible[index] = visible;
-        OnPropertyChanged($"ShowMarkLevel{index + 1}");
-        RebuildMarkRows();
+    /// <summary>名稱或勾選狀態變了：清單要跟著重算（名稱也會出現在面板列上）。</summary>
+    private void OnMarkCategoryChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MarkCategoryItem.IsVisible) or nameof(MarkCategoryItem.Name))
+            RebuildMarkRows();
     }
 
     private bool IsMarkLevelVisible(int level)
     {
-        if (level < 1 || level > 5) return false;
+        if (level < 1 || level > MarkCategoryCount) return false;
 
-        // 全不勾＝全部顯示：不必先勾滿五個才看得到東西。
-        if (Array.IndexOf(_markLevelsVisible, true) < 0) return true;
-
-        return _markLevelsVisible[level - 1];
+        // 全不勾＝全部顯示：不必先勾滿 20 個才看得到東西。
+        if (_markCategories.All(category => !category.IsVisible)) return true;
+        return _markCategories[level - 1].IsVisible;
     }
+
+    /// <summary>某一類目前的名稱；右鍵選單顯示用。</summary>
+    public string MarkCategoryName(int level) =>
+        level is >= 1 and <= MarkCategoryCount ? _markCategories[level - 1].DisplayName : string.Empty;
 
     /// <summary>標記清單，面板依正典順序列出；畫面只讀。</summary>
     public IReadOnlyList<MarkRow> MarkRows { get; private set; } = [];
 
-    public int MarkCount => _marks.Count;
+    public int MarkCount => _marks.Count + _spans.Count;
 
-    public bool HasMarks => _marks.Count > 0;
+    public bool HasMarks => MarkCount > 0;
 
     /// <summary>頂列按鈕的文字：沒有標記時只寫「標記」，有就帶數量（括號讓數字不會被讀成標記的一部分）。</summary>
-    public string MarkCountText => _marks.Count == 0 ? "標記" : $"標記（{_marks.Count}）";
+    public string MarkCountText => MarkCount == 0 ? "標記" : $"標記（{MarkCount}）";
 
     public bool IsMarkPanelOpen
     {
@@ -1039,6 +1304,58 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>面板標題：平常是「經文標記」，自由對照帶入某一欄時改寫那一欄。</summary>
     public string MarkPanelTitle => _markPickColumn is { } column ? $"帶入標記到第 {column + 1} 欄" : "經文標記";
 
+    private bool _showChapterMarks;
+    private bool _showVerseMarks;
+    private bool _showSpanMarks;
+
+    /// <summary>標記清單要不要列出「整章」的標記（三種是各自獨立的開關）。</summary>
+    public bool ShowChapterMarks
+    {
+        get => _showChapterMarks;
+        set
+        {
+            if (_showChapterMarks == value) return;
+            _showChapterMarks = value;
+            OnPropertyChanged();
+            RebuildMarkRows();
+        }
+    }
+
+    /// <summary>標記清單要不要列出整節的標記。</summary>
+    public bool ShowVerseMarks
+    {
+        get => _showVerseMarks;
+        set
+        {
+            if (_showVerseMarks == value) return;
+            _showVerseMarks = value;
+            OnPropertyChanged();
+            RebuildMarkRows();
+        }
+    }
+
+    /// <summary>標記清單要不要列出文字標記（一節裡的幾個字）。</summary>
+    public bool ShowSpanMarks
+    {
+        get => _showSpanMarks;
+        set
+        {
+            if (_showSpanMarks == value) return;
+            _showSpanMarks = value;
+            OnPropertyChanged();
+            RebuildMarkRows();
+        }
+    }
+
+    /// <summary>整章標記的筆數；面板標頭寫「卷章（N）」，不必展開才知道有幾筆。</summary>
+    public int ChapterMarkCount => _marks.Keys.Count(key => !key.Contains(':'));
+
+    /// <summary>整節標記的筆數。</summary>
+    public int VerseMarkCount => _marks.Keys.Count(key => key.Contains(':'));
+
+    /// <summary>文字標記的筆數。</summary>
+    public int SpanMarkCount => _spans.Count;
+
     public bool IsMarkPicking => _markPickColumn is not null;
 
     /// <summary>自由對照專用：右鍵「帶入標記到這一欄」開面板，選一個標記只換那一欄。</summary>
@@ -1052,7 +1369,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(MarkPanelTitle));
     }
 
-    /// <summary>面板上按右鍵改層級；0 等於移除這個標記。</summary>
+    /// <summary>面板上按右鍵改分類；0 等於移除這個標記。</summary>
     public void SetMarkLevel(MarkRow? row, int level)
     {
         if (row is null) return;
@@ -1062,8 +1379,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        var text = _marks.TryGetValue(row.Reference, out var mark) ? mark.Text : row.Text;
-        _marks[row.Reference] = (Math.Clamp(level, 1, 5), text);
+        level = Math.Clamp(level, 1, MarkCategoryCount);
+
+        if (row.IsSpan)
+        {
+            if (!_spans.TryGetValue(row.Id, out var span)) return;
+            _spans[row.Id] = span with { Level = level };
+        }
+        else
+        {
+            var text = _marks.TryGetValue(row.Reference, out var mark) ? mark.Text : row.Text;
+            _marks[row.Reference] = (level, text);
+        }
+
         ApplyMarks();
         RebuildMarkRows();
     }
@@ -1080,7 +1408,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (_markPickColumn is { } column)
         {
             CloseMarkPanel();
-            LoadIntoColumn(column, reference);
+            LoadIntoColumn(column, reference, MarkTextVersion(row.Reference));
             return;
         }
 
@@ -1092,7 +1420,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
             var shown = ColumnShowing(reference);
             if (shown >= 0) ColumnVerseLocate?.Invoke(this, (shown, reference.FromVerse ?? 0));
-            else LoadIntoColumn(0, reference);
+            else LoadIntoColumn(0, reference, MarkTextVersion(row.Reference));
 
             return;
         }
@@ -1113,7 +1441,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (BibleReference.TryParse(row.Reference) is not { } reference) return;
 
         CloseMarkPanel();
-        LoadIntoColumn(Math.Clamp(columnIndex, 0, _columns.Count - 1), reference);
+        LoadIntoColumn(Math.Clamp(columnIndex, 0, _columns.Count - 1), reference, MarkTextVersion(row.Reference));
     }
 
     /// <summary>哪一欄已經停在這個卷章？沒有就回 -1（自由對照點標記時盡量不動別人的欄）。</summary>
@@ -1129,8 +1457,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     /// <summary>把某一欄換到那個標記的位置（第 1 欄用主參照，其餘欄用自己的卷章）。</summary>
-    private void LoadIntoColumn(int columnIndex, BibleReference reference)
+    private void LoadIntoColumn(int columnIndex, BibleReference reference, BibleVersion? preferred = null)
     {
+        columnIndex = Math.Clamp(columnIndex, 0, Math.Max(0, _columns.Count - 1));
+        PreferEdition(columnIndex, reference.Book, preferred);
+
         if (columnIndex <= 0)
         {
             _book = reference.Book;
@@ -1148,17 +1479,36 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ColumnVerseLocate?.Invoke(this, (columnIndex, reference.FromVerse ?? 0));
     }
 
+    /// <summary>
+    /// 跳轉時沿用來源的版本（例如搜尋用英文以諾，跳過去仍看英文），
+    /// 但只在這個版本真的有這卷書時才換，避免把欄位設成讀起來空白的譯本。
+    /// </summary>
+    private void PreferEdition(int columnIndex, BibleBook book, BibleVersion? preferred)
+    {
+        if (preferred is null) return;
+        if (!BibleRepository.VersionsFor(book).Any(version => version.Code == preferred.Code)) return;
+        if (columnIndex < 0 || columnIndex >= _columns.Count) return;
+
+        _columns[columnIndex].SetVersionQuiet(preferred);
+        StoreColumnVersion(columnIndex, preferred);
+    }
+
     /// <summary>把一個標記從清單與存檔裡移除（面板列右端的 ×）。</summary>
     public void RemoveMark(MarkRow? row)
     {
         if (row is null) return;
-        if (!_marks.Remove(row.Reference)) return;
+
+        if (row.IsSpan)
+        {
+            if (!_spans.Remove(row.Id)) return;
+        }
+        else if (!_marks.Remove(row.Reference)) return;
 
         ApplyMarks();
         RebuildMarkRows();
     }
 
-    /// <summary>把某一欄的某一節標成層級 1–5；level 0 表示取消那一節的標記。</summary>
+    /// <summary>把某一欄的某一節標成分類 1–20；level 0 表示取消那一節的標記。</summary>
     public void SetMarkAt(int columnIndex, string label, int level)
     {
         var column = ColumnAt(columnIndex);
@@ -1171,11 +1521,163 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         else
         {
-            _marks[key] = (Math.Clamp(level, 1, 5), MarkTextOf(columnIndex, label));
+            _marks[key] = (Math.Clamp(level, 1, MarkCategoryCount), MarkTextOf(columnIndex, label));
         }
 
         ApplyMarks();
         RebuildMarkRows();
+    }
+
+    /// <summary>
+    /// 把某一欄某一節裡選取的那幾個字標成分類 1–20（方案 A：同色系加深＋底線）。
+    /// 字詞分譯本，只套在這一欄目前的譯文上；同一段重疊的舊標記由新標記取代。
+    /// start／length 是相對這一節的全文（<see cref="SelectableVerse.TryGetSelectionRange"/> 的結果）。
+    /// </summary>
+    public bool SetMarkSpan(int columnIndex, string label, int start, int length, int level)
+    {
+        var column = ColumnAt(columnIndex);
+        if (column is null || string.IsNullOrEmpty(label) || level <= 0) return false;
+
+        var text = MarkTextOf(columnIndex, label);
+        if (text.Length == 0) return false;
+
+        start = Math.Clamp(start, 0, text.Length);
+        length = Math.Clamp(length, 0, text.Length - start);
+        if (length <= 0) return false;
+
+        var reference = MarkKey(column, label);
+        var version = column.Version.Code;
+
+        // 同一節、同一譯本、跟新範圍重疊的舊標記先移除：一段文字只留一個分類。
+        foreach (var old in _spans.Values.ToList())
+        {
+            if (old.Version != version || old.Reference != reference) continue;
+            if (MarkSpanLocator.Locate(text, old.Text, old.Start) is not { } at) continue;
+            if (!MarkSpanLocator.Overlaps(start, length, at.Start, at.Length)) continue;
+
+            _spans.Remove(SpanKey(old));
+        }
+
+        var span = new MarkSpanEntry(
+            reference,
+            version,
+            text.Substring(start, length),
+            Math.Clamp(level, 1, MarkCategoryCount),
+            start);
+
+        _spans[SpanKey(span)] = span;
+        ApplyMarks();
+        RebuildMarkRows();
+        return true;
+    }
+
+    /// <summary>這一節目前有哪些字詞標記；找不到文字（標記過但經文換了）就略過，不亂畫。</summary>
+    private IReadOnlyList<VerseSpan> SpansFor(int columnIndex, string label, string text)
+    {
+        if (_spans.Count == 0) return [];
+
+        var column = ColumnAt(columnIndex);
+        if (column is null) return [];
+
+        var reference = MarkKey(column, label);
+        var version = column.Version.Code;
+        List<VerseSpan>? spans = null;
+
+        foreach (var span in _spans.Values)
+        {
+            if (span.Version != version || span.Reference != reference) continue;
+            if (MarkSpanLocator.Locate(text, span.Text, span.Start) is not { } at) continue;
+
+            (spans ??= []).Add(new VerseSpan(at.Start, at.Length, span.Level));
+        }
+
+        return spans ?? (IReadOnlyList<VerseSpan>)[];
+    }
+
+    /// <summary>這一節（這個譯本）有沒有任何文字標記；右鍵沒選取時要決定「取消文字標記」能不能按。</summary>
+    public bool HasAnyMarkSpan(int columnIndex, string label)
+    {
+        var column = ColumnAt(columnIndex);
+        if (column is null || _spans.Count == 0) return false;
+
+        var reference = MarkKey(column, label);
+        var version = column.Version.Code;
+        return _spans.Values.Any(span => span.Version == version && span.Reference == reference);
+    }
+
+    /// <summary>清掉這一節（這個譯本）的所有文字標記。</summary>
+    public bool ClearMarkSpansAt(int columnIndex, string label)
+    {
+        var column = ColumnAt(columnIndex);
+        if (column is null || _spans.Count == 0) return false;
+
+        var reference = MarkKey(column, label);
+        var version = column.Version.Code;
+        var removed = false;
+
+        foreach (var span in _spans.Values
+                     .Where(span => span.Version == version && span.Reference == reference)
+                     .ToList())
+        {
+            removed |= _spans.Remove(SpanKey(span));
+        }
+
+        if (!removed) return false;
+
+        ApplyMarks();
+        RebuildMarkRows();
+        return true;
+    }
+
+    /// <summary>這段選取裡有沒有已存的文字標記；右鍵要決定「取消文字標記」能不能按。</summary>
+    public bool HasMarkSpanAt(int columnIndex, string label, int start, int length)
+    {
+        var column = ColumnAt(columnIndex);
+        if (column is null || _spans.Count == 0) return false;
+
+        var text = MarkTextOf(columnIndex, label);
+        if (text.Length == 0) return false;
+
+        var reference = MarkKey(column, label);
+        var version = column.Version.Code;
+
+        foreach (var span in _spans.Values)
+        {
+            if (span.Version != version || span.Reference != reference) continue;
+            if (MarkSpanLocator.Locate(text, span.Text, span.Start) is not { } at) continue;
+            if (MarkSpanLocator.Overlaps(start, length, at.Start, at.Length)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>取消與這段選取重疊的字詞標記（右鍵「取消文字標記」用）。</summary>
+    public bool ClearMarkSpan(int columnIndex, string label, int start, int length)
+    {
+        var column = ColumnAt(columnIndex);
+        if (column is null) return false;
+
+        var text = MarkTextOf(columnIndex, label);
+        if (text.Length == 0) return false;
+
+        var reference = MarkKey(column, label);
+        var version = column.Version.Code;
+        var removed = false;
+
+        foreach (var span in _spans.Values.ToList())
+        {
+            if (span.Version != version || span.Reference != reference) continue;
+            if (MarkSpanLocator.Locate(text, span.Text, span.Start) is not { } at) continue;
+            if (!MarkSpanLocator.Overlaps(start, length, at.Start, at.Length)) continue;
+
+            removed |= _spans.Remove(SpanKey(span));
+        }
+
+        if (!removed) return false;
+
+        ApplyMarks();
+        RebuildMarkRows();
+        return true;
     }
 
     /// <summary>從查詢結果直接標記那一節；文字就用查詢結果帶的，不必回頭讀經文。</summary>
@@ -1188,7 +1690,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         else
         {
-            _marks[key] = (Math.Clamp(level, 1, 5), hit.Text);
+            _marks[key] = (Math.Clamp(level, 1, MarkCategoryCount), hit.Text);
         }
 
         ApplyMarks();
@@ -1207,7 +1709,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private int MarkLevelOf(string reference) =>
         _marks.TryGetValue(reference, out var mark) ? mark.Level : 0;
 
-    /// <summary>把某一欄目前這一章標成層級 1–5；level 0 表示取消整章標記。</summary>
+    /// <summary>把某一欄目前這一章標成分類 1–20；level 0 表示取消整章標記。</summary>
     public void SetChapterMark(int columnIndex, int level)
     {
         var column = ColumnAt(columnIndex);
@@ -1220,7 +1722,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         else
         {
-            _marks[key] = (Math.Clamp(level, 1, 5), string.Empty);
+            _marks[key] = (Math.Clamp(level, 1, MarkCategoryCount), string.Empty);
         }
 
         // 章標記不上經文，所以只重生清單與章號表。
@@ -1258,19 +1760,46 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         foreach (var row in Rows)
             foreach (var cell in row.Cells)
+            {
                 cell.MarkLevel = MarkLevelAt(cell.Column, cell.Label);
+                cell.Highlights = SpansFor(cell.Column, cell.Label, cell.Text);
+            }
 
         foreach (var column in _columns)
             foreach (var line in column.Lines)
+            {
                 line.MarkLevel = MarkLevelAt(column.Index, line.Label);
+                line.Highlights = SpansFor(column.Index, line.Label, line.Text);
+            }
     }
 
     private void RebuildMarkRows()
     {
+        // 三種型態全不勾＝全部顯示：跟 20 顆分類一樣，預設不必先勾滿才有東西看。
+        var showAllTypes = !ShowChapterMarks && !ShowVerseMarks && !ShowSpanMarks;
+
         MarkRows = _marks
             .Where(mark => IsMarkLevelVisible(mark.Value.Level))
-            .OrderBy(mark => MarkOrder(mark.Key))
-            .Select(mark => new MarkRow(mark.Key, mark.Value.Level, ResolveMarkText(mark.Key, mark.Value.Text)))
+            .Where(mark => showAllTypes || (mark.Key.Contains(':') ? ShowVerseMarks : ShowChapterMarks))
+            .Select(mark => new MarkRow(
+                mark.Key,
+                mark.Value.Level,
+                ResolveMarkText(mark.Key, mark.Value.Text),
+                MarkCategoryName(mark.Value.Level)))
+            .Concat(_spans.Values
+                .Where(span => (showAllTypes || ShowSpanMarks) && IsMarkLevelVisible(span.Level))
+                .Select(span => new MarkRow(
+                    span.Reference,
+                    span.Level,
+                    ResolveMarkText(span.Reference, string.Empty, span.Version),
+                    MarkCategoryName(span.Level))
+                {
+                    Id = SpanKey(span),
+                    Span = span.Text,
+                    Version = span.Version,
+                    SpanStart = span.Start,
+                }))
+            .OrderBy(row => MarkOrder(row.Reference))
             .ToList();
 
         OnPropertyChanged(nameof(MarkRows));
@@ -1279,6 +1808,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasMarks));
         OnPropertyChanged(nameof(MarkCountText));
         OnPropertyChanged(nameof(MarkButtonText));
+        OnPropertyChanged(nameof(ChapterMarkCount));
+        OnPropertyChanged(nameof(VerseMarkCount));
+        OnPropertyChanged(nameof(SpanMarkCount));
+
+        // 分類名稱後面的筆數：面板一開就知道哪一類有東西，不必先點進去看。
+        for (var level = 1; level <= MarkCategoryCount; level++)
+        {
+            var total = _marks.Values.Count(mark => mark.Level == level) +
+                        _spans.Values.Count(span => span.Level == level);
+            _markCategories[level - 1].SetCount(total);
+        }
 
         // 章標記會畫在「選章」的章號表上，清單一變就讓章號表跟著重算。
         IndexChapters = BuildChapters(IndexBook);
@@ -1292,33 +1832,45 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ResolveMarkTextInBackground(MarkRows);
     }
 
-    /// <summary>面板標頭的筆數：沒過濾時「（3 筆）」，有過濾時寫出顯示幾筆、全部幾筆。</summary>
-    public string MarkCountLabel
-    {
-        get
-        {
-            var total = _marks.Count;
-            var shown = MarkRows.Count;
-            return shown == total ? $"（{total} 筆）" : $"（顯示 {shown}／{total} 筆）";
-        }
-    }
+    /// <summary>面板標頭的總筆數；不隨過濾變動，後面開關才不會被字數擠移。</summary>
+    public string MarkCountLabel => $"（{_marks.Count + _spans.Count} 筆）";
 
     /// <summary>
     /// 面板要顯示的經文：標記時已存下就直接用；舊設定檔沒有存字的，先看看有沒有補過，
     /// 真的沒有才留空，交給背景補（見 ResolveMarkTextInBackground）。
     /// 整章標記不讀經文，面板上的經文欄留空。
     /// </summary>
-    private string ResolveMarkText(string reference, string saved)
+    private string ResolveMarkText(string reference, string saved, string? versionCode = null)
     {
         if (!string.IsNullOrWhiteSpace(saved)) return saved;
 
         // 章標記沒有單一節的經文，面板上留空（不寫「整章」，參照本身已看得出來）。
         if (!reference.Contains(':')) return string.Empty;
 
-        // 之前補過就別再讀一次檔；換欄等於換譯本，經文不一樣，所以鑰匙含譯本。
-        return _markTextCache.TryGetValue(MarkTextCacheKey(_leftVersion.Code, reference), out var cached)
+        // 之前補過就別再讀一次檔；每筆依自己的書卷挑可用版本（次經不能用正典譯本讀）。
+        // 文字標記分譯本，要照它自己的版本補字，不然「神」會拿到上帝版的句子而對不上。
+        if (versionCode is { Length: > 0 } code) return CachedMarkText(code, reference);
+
+        var version = MarkTextVersion(reference);
+        return _markTextCache.TryGetValue(MarkTextCacheKey(version.Code, reference), out var cached)
             ? cached
             : string.Empty;
+    }
+
+    private string CachedMarkText(string versionCode, string reference) =>
+        _markTextCache.TryGetValue(MarkTextCacheKey(versionCode, reference), out var cached)
+            ? cached
+            : string.Empty;
+
+    /// <summary>標記的書卷要用哪個版本補經文：目前左欄可用就沿用，否則該書卷的第一個版本。</summary>
+    private BibleVersion MarkTextVersion(string reference)
+    {
+        if (BibleReference.TryParse(reference) is not { } parsed) return _leftVersion;
+
+        var available = BibleRepository.VersionsFor(parsed.Book);
+        if (available.Count == 0) return _leftVersion;
+
+        return available.FirstOrDefault(version => version.Code == _leftVersion.Code) ?? available[0];
     }
 
     /// <summary>補過字的快取；鑰匙是「譯本｜書名 章:節」。</summary>
@@ -1336,12 +1888,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (_repository is null) return;
 
-        var versionCode = _leftVersion.Code;
         var missing = rows
             .Where(row => !row.IsChapter && string.IsNullOrEmpty(row.Text))
-            .Select(row => row.Reference)
-            .Where(reference => !_markTextCache.ContainsKey(MarkTextCacheKey(versionCode, reference)))
+            .Select(row => (
+                row.Reference,
+                // 文字標記分譯本：用它自己的版本補字；整節標記沿用目前左欄的版本。
+                Version: row.IsSpan
+                    ? BibleRepository.FindVersion(row.Version)
+                    : MarkTextVersion(row.Reference)))
+            .Where(job => job.Version is not null)
+            .Select(job => (job.Reference, Version: job.Version!))
             .Distinct()
+            .Where(job => !_markTextCache.ContainsKey(MarkTextCacheKey(job.Version.Code, job.Reference)))
             .ToList();
 
         if (missing.Count == 0) return;
@@ -1352,25 +1910,36 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             var resolved = new Dictionary<string, string>();
 
-            foreach (var reference in missing)
+            foreach (var job in missing)
             {
-                if (BibleReference.TryParse(reference) is not { } parsed) continue;
+                if (BibleReference.TryParse(job.Reference) is not { } parsed) continue;
 
-                var verses = repository.Read(versionCode, parsed);
+                var verses = repository.Read(job.Version.Code, parsed);
                 if (verses.Count == 0) continue;
 
-                resolved[reference] = string.Join(" ", verses.Select(verse => verse.Text));
+                var key = MarkTextCacheKey(job.Version.Code, job.Reference);
+                resolved[key] = string.Join(" ", verses.Select(verse => verse.Text));
             }
 
             if (resolved.Count == 0) return;
 
             System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
             {
-                foreach (var pair in resolved)
-                    _markTextCache[MarkTextCacheKey(versionCode, pair.Key)] = pair.Value;
+                foreach (var pair in resolved) _markTextCache[pair.Key] = pair.Value;
 
+                // 只有「這個譯本的這一節」才吃到這個字，兩個譯本的同節文字才不會互相蓋掉。
                 MarkRows = MarkRows
-                    .Select(row => resolved.TryGetValue(row.Reference, out var text) ? row with { Text = text } : row)
+                    .Select(row =>
+                    {
+                        var version = row.IsSpan
+                            ? BibleRepository.FindVersion(row.Version)
+                            : MarkTextVersion(row.Reference);
+                        if (version is null) return row;
+
+                        return resolved.TryGetValue(MarkTextCacheKey(version.Code, row.Reference), out var text)
+                            ? row with { Text = text }
+                            : row;
+                    })
                     .ToList();
 
                 OnPropertyChanged(nameof(MarkRows));
@@ -1384,13 +1953,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var parsed = BibleReference.TryParse(reference);
         if (parsed is null) return int.MaxValue;
         var book = BibleBooks.IndexOf(parsed.Book);
-        return (book < 0 ? 66 : book) * 100_000 + parsed.Chapter * 1_000 + (parsed.FromVerse ?? 0);
+        return (book < 0 ? BibleBooks.Everything.Count : book) * 100_000 + parsed.Chapter * 1_000 + (parsed.FromVerse ?? 0);
     }
 
     // ── 頁籤 ─────────────────────────────────────────────────
 
     /// <summary>開著的閱讀頁籤；畫面只讀標題與選取狀態。</summary>
     public ObservableCollection<ReadingTab> Tabs { get; } = [];
+
+    /// <summary>目前讀的那一頁；畫面在切頁籤前把各欄看到哪一節寫回這裡。</summary>
+    public ReadingTab? ActiveTab =>
+        _activeTabIndex >= 0 && _activeTabIndex < Tabs.Count ? Tabs[_activeTabIndex] : null;
+
+    /// <summary>
+    /// 下一次載入要對齊的節（頁籤記住的各欄位置）；由 <see cref="RestoreTab"/> 設定，
+    /// 畫面在 <c>OnContentReset</c> 用完就清掉。切頁籤時第一輪就捲到定位，不會先畫頂端再跳。
+    /// </summary>
+    public IReadOnlyList<int>? PendingScrollVerses { get; set; }
 
     /// <summary>切到另一個頁籤：先把目前這頁的位置收好，再換過去。</summary>
     public void ActivateTab(ReadingTab tab)
@@ -1428,6 +2007,25 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _activeTabIndex++;
         tab.IsActive = true;
         UpdateCloseFlags();
+    }
+
+    /// <summary>
+    /// 拖曳調整頁籤順序。<paramref name="insertIndex"/> 是「插到第幾個位置」（0…Count），
+    /// 不是移動後的索引；往右搬時要自己扣掉被搬走的那一格。目前讀的那一頁用物件認，
+    /// 搬完仍停在同一頁，內容不重載。
+    /// </summary>
+    public void MoveTab(ReadingTab tab, int insertIndex)
+    {
+        var from = Tabs.IndexOf(tab);
+        if (from < 0) return;
+
+        insertIndex = Math.Clamp(insertIndex, 0, Tabs.Count);
+        var to = insertIndex > from ? insertIndex - 1 : insertIndex;
+        if (to == from) return;
+
+        var active = _activeTabIndex >= 0 && _activeTabIndex < Tabs.Count ? Tabs[_activeTabIndex] : null;
+        Tabs.Move(from, to);
+        if (active is not null) _activeTabIndex = Tabs.IndexOf(active);
     }
 
     /// <summary>關掉一個頁籤；關的是目前這頁就改讀右邊那一頁，沒有就讀左邊。</summary>
@@ -1516,10 +2114,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void ApplyTabFields(ReadingTab tab)
     {
         var versions = tab.Versions ?? [];
-        _leftVersion = FindVersion(versions.Count > 0 ? versions[0] : tab.LeftVersion) ?? BibleRepository.Versions[0];
-        _rightVersion = FindVersion(versions.Count > 1 ? versions[1] : tab.RightVersion) ?? BibleRepository.Versions[1];
-        _thirdVersion = FindVersion(versions.Count > 2 ? versions[2] : null) ?? BibleRepository.Versions[2];
-        _fourthVersion = FindVersion(versions.Count > 3 ? versions[3] : null) ?? BibleRepository.Versions[3];
+        _leftVersion = FindVersion(versions.Count > 0 ? versions[0] : tab.LeftVersion) ?? DefaultVersion("ttvhl2021");
+        _rightVersion = FindVersion(versions.Count > 1 ? versions[1] : tab.RightVersion) ?? DefaultVersion("rcuv");
+        _thirdVersion = FindVersion(versions.Count > 2 ? versions[2] : null) ?? DefaultVersion("rcuv1");
+        _fourthVersion = FindVersion(versions.Count > 3 ? versions[3] : null) ?? DefaultVersion("tcv2019");
 
         ApplyModeCode(tab.Mode);
         if (tab.ColumnCount is { } savedCount) _columnCount = Math.Clamp(savedCount, 1, 4);
@@ -1549,6 +2147,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void RestoreTab(ReadingTab tab)
     {
         ApplyTabFields(tab);
+        PendingScrollVerses = tab.Verses;
 
         OnPropertyChanged(nameof(LeftVersion));
         OnPropertyChanged(nameof(RightVersion));
@@ -1945,6 +2544,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         private set { _newTestament = value; OnPropertyChanged(); }
     }
 
+    /// <summary>次經只有兩部作品，索引仍獨立一組，不要混進舊約。</summary>
+    public IReadOnlyList<BookEntry> Deuterocanon
+    {
+        get => _deuterocanon;
+        private set { _deuterocanon = value; OnPropertyChanged(); }
+    }
+
     public IReadOnlyList<ChapterEntry> IndexChapters
     {
         get => _indexChapters;
@@ -1972,8 +2578,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public string QueryButtonTip => IsSearchOpen ? "收起查詢面板" : "輸入經文參照或字詞查詢";
 
-    /// <summary>搜尋用的譯本；跟閱讀欄的譯本分開，換了立刻用同一個字重查。</summary>
-    public BibleVersion SearchVersion
+    /// <summary>搜尋用的範圍（一個譯本或一整組次經）；跟閱讀欄的譯本分開，換了立刻用同一個字重查。</summary>
+    public SearchScope SearchVersion
     {
         get => _searchVersion;
         set
@@ -2162,7 +2768,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var hits = BibleSearch.Search(_repository, _searchVersion.Code, text);
+        var hits = BibleSearch.Search(_repository, _searchVersion, text);
         watch.Stop();
 
         if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_TIMING") == "1")
@@ -2188,6 +2794,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         StatusText = string.Empty;
         CloseIndex();
         IsSearchOpen = true;
+        // 新的一批結果一律從第一筆看起；捲軸留在上一次的位置會讓人以為沒查到。
+        SearchCompleted?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>收起結果（字詞與結果都留著），回到目前讀的那段。</summary>
@@ -2220,7 +2828,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             var reference = new BibleReference(hit.Book, hit.Chapter, hit.Start, null);
             CloseSearch();
-            LoadIntoColumn(column, reference);
+            LoadIntoColumn(column, reference, EditionOf(hit));
             return;
         }
 
@@ -2232,7 +2840,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
             var shown = ColumnShowing(freeReference);
             if (shown >= 0) ColumnVerseLocate?.Invoke(this, (shown, hit.Start));
-            else LoadIntoColumn(0, freeReference);
+            else LoadIntoColumn(0, freeReference, EditionOf(hit));
             return;
         }
 
@@ -2240,6 +2848,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _chapter = hit.Chapter;
         _fromVerse = null;
         _toVerse = null;
+        PreferEdition(0, hit.Book, EditionOf(hit));
         IsSearchOpen = false;
         Reload();
         VerseLocate?.Invoke(this, hit.Start);
@@ -2252,11 +2861,21 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         var reference = new BibleReference(hit.Book, hit.Chapter, hit.Start, null);
         CloseSearch();
-        LoadIntoColumn(Math.Clamp(columnIndex, 0, _columns.Count - 1), reference);
+        LoadIntoColumn(Math.Clamp(columnIndex, 0, _columns.Count - 1), reference, EditionOf(hit));
     }
+
+    /// <summary>
+    /// 這一筆結果出自哪個版本；舊結果沒有版本代號時，用目前搜尋範圍裡讀得到這一卷的版本。
+    /// 「次經（中文）」這種群組要靠它才知道該開哪一本。
+    /// </summary>
+    private BibleVersion EditionOf(SearchHit hit) =>
+        FindVersion(hit.Version) ?? _searchVersion.EditionFor(hit.Book) ?? _leftVersion;
 
     /// <summary>剛跳到的節：畫面把捲軸帶到那一列。</summary>
     public event EventHandler<int>? VerseLocate;
+
+    /// <summary>一批搜尋結果剛換好：畫面把結果清單捲回第一筆。</summary>
+    public event EventHandler? SearchCompleted;
 
     /// <summary>自由對照：把某一欄捲到某一節（帶入標記後用，不動其他欄）。</summary>
     public event EventHandler<(int Column, int Verse)>? ColumnVerseLocate;
@@ -2387,8 +3006,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _indexColumn = Math.Clamp(column, 0, 3);
 
         IndexBook = ColumnBook(_indexColumn) ?? BibleBooks.All[0];
-        OldTestament = BuildBooks(true);
-        NewTestament = BuildBooks(false);
+        OldTestament = BuildBooks(BibleSection.OldTestament);
+        NewTestament = BuildBooks(BibleSection.NewTestament);
+        Deuterocanon = BuildBooks(BibleSection.Deuterocanon);
         IndexChapters = BuildChapters(IndexBook);
         IsChoosingChapter = chooseChapter && IndexBook.Chapters > 1;
         OnPropertyChanged(nameof(IndexTitleText));
@@ -2430,7 +3050,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
 
         var count = _columns.Count == 0 ? 0 : _columns.Max(column => column.Verses.Count);
-        StatusText = $"{string.Join("／", _columns.Select(column => column.Version.Name))} · {count} 節";
+        var editions = string.Join("／", _columns.Select(column => column.Version.Name));
+        if (_book.IsDeuterocanon && _columns.Count > 2)
+            editions += "（次經只有兩個版本，第 3、4 欄重複）";
+        StatusText = $"{editions} · {count} 節";
     }
 
     /// <summary>依目前讀法重排：對照逐節對齊、自由對照各欄各自成一欄。</summary>
@@ -2491,7 +3114,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private static double ClampFontSize(double size) => Math.Clamp(size, MinFontSize, MaxFontSize);
 
     private static BibleVersion? FindVersion(string? code) =>
-        code is null ? null : BibleRepository.Versions.FirstOrDefault(version => version.Code == code);
+        code is null ? null : BibleRepository.AllVersions.FirstOrDefault(version => version.Code == code);
+
+    /// <summary>預設欄位用的譯本；清單順序會依語言調整，所以用代號找、不要寫死索引。</summary>
+    private static BibleVersion DefaultVersion(string code) => FindVersion(code) ?? BibleRepository.Versions[0];
 
     /// <summary>
     /// 目前「讀哪一段」：每一欄的卷章（＋使用者輸入的節範圍）。
@@ -2519,6 +3145,66 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>上一段經文的「位置」；用來分辨「換譯本」與「換章」。</summary>
     private string? _contentKey;
 
+    /// <summary>
+    /// 換卷後把每一欄的版本換成這卷書真正有的：正典九個譯本都行，
+    /// 次經只有該作品的中文／英文版。使用者原本選的版本若仍可用就保留，
+    /// 不可用時依欄序挑（次經第 1 欄中文、第 2 欄英文，三、四欄重複）。
+    /// 不這樣做，從創世記跳到以諾一書會停在正典譯本，整頁空白。
+    /// </summary>
+    private void EnsureColumnEditions()
+    {
+        for (var index = 0; index < _columns.Count; index++)
+        {
+            var book = _mode == ReadingMode.Free ? ColumnBook(index) : _book;
+            if (book is null) continue;
+
+            var available = BibleRepository.VersionsFor(book);
+            if (available.Count == 0) continue;
+
+            var column = _columns[index];
+            column.SetAvailableVersions(available);
+            if (available.Any(version => version.Code == column.Version.Code)) continue;
+
+            // 正典照欄序給不同譯本。
+            var resolved = available[index < available.Count ? index : index % available.Count];
+
+            // 次經預設中文；只有「別的欄已經在讀同一部作品的中文版」時才換成英文，
+            // 這樣兩欄並排才看得到中英對照。依欄序決定會讓自由對照的右欄一換到次經就是英文。
+            if (book.IsDeuterocanon)
+            {
+                var chinese = available[0];
+                var alreadyShown = Enumerable.Range(0, _columns.Count).Any(other =>
+                    other != index
+                    && _columns[other].Version.Code == chinese.Code
+                    && (_mode == ReadingMode.Free ? ColumnBook(other) : _book) == book);
+                resolved = alreadyShown && available.Count > 1 ? available[1] : chinese;
+            }
+
+            column.SetVersionQuiet(resolved);
+            StoreColumnVersion(index, resolved);
+        }
+    }
+
+    /// <summary>
+    /// 搜尋範圍跟著目前讀的書卷：讀次經時切到涵蓋該作品的群組（次經中文／次經英文），
+    /// 回正典時切回左欄譯本。讓使用者不必每次手動換搜尋版本，也不會拿以諾的版本去搜整本聖經。
+    /// </summary>
+    private void EnsureSearchVersion()
+    {
+        if (_book is null) return;
+
+        var available = BibleRepository.VersionsFor(_book);
+        if (available.Count == 0) return;
+
+        // 目前的範圍已經涵蓋這卷（例如讀以諾一書時停在「次經（中文）」）就不動。
+        if (_searchVersion.Editions.Any(available.Contains)) return;
+
+        _searchVersion = _book.IsDeuterocanon
+            ? BibleRepository.SearchScopes.FirstOrDefault(scope => scope.Editions.Any(available.Contains)) ?? _searchVersion
+            : BibleRepository.FindSearchScope(_leftVersion.Code) ?? BibleRepository.SearchScopes[0];
+        OnPropertyChanged(nameof(SearchVersion));
+    }
+
     private void Reload()
     {
         if (_book is null) return;
@@ -2537,6 +3223,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var keepPosition = contentKey == _contentKey;
         _contentKey = contentKey;
 
+        // 換卷／換章就不是同一個位置了：頁籤記住的節號要作廢，不然切回來會捲到不存在的節。
+        if (!keepPosition && ActiveTab is { } activeTab) activeTab.Verses = null;
+
+        EnsureColumnEditions();
+        EnsureSearchVersion();
+
         // 每一欄各自讀：對照時同一段、只換譯本；自由對照時各欄讀自己的卷章。
         var timing = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_TIMING") == "1";
         var readsWatch = System.Diagnostics.Stopwatch.StartNew();
@@ -2550,16 +3242,30 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 if (book is null) continue;
 
                 column.SetPosition(book, chapter);
+
                 // 第 1 欄照使用者輸入的節範圍讀；其餘各欄整章。
+                var from = index == 0 ? _fromVerse : null;
+                var to = index == 0 ? _toVerse : null;
+                // 讀法也要算進代號：對照模式只把 Verses 填滿、Lines 留空，
+                // 切回自由對照時若代號相同就會被跳過，第一欄會停在空白。
+                var columnKey = $"free|{column.Version.Code}|{book.Name}|{chapter}|{from}-{to}";
+
+                // 自由對照只換一欄的章時，其他欄的代號沒變：不要重讀、不要換新物件，
+                // 那一欄的捲軸與選取才不會跟著跳（換章會讓整個畫面閃就是這樣來的）。
+                if (column.ContentKey == columnKey) continue;
+
                 var verses = index == 0
                     ? _repository.Read(column.Version.Code, reference)
                     : _repository.Read(column.Version.Code, new BibleReference(book, chapter, null, null));
-                column.SetContents(verses, verses.Select(verse => new VerseLine(index, verse.Label, verse.Text)).ToList());
+                column.SetContents(verses, verses.Select(verse => new VerseLine(index, verse.Label, verse.Text)).ToList(), columnKey);
             }
             else
             {
                 column.SetPosition(_book, _chapter);
-                column.SetContents(_repository.Read(column.Version.Code, reference), []);
+                column.SetContents(
+                    _repository.Read(column.Version.Code, reference),
+                    [],
+                    $"compare|{column.Version.Code}|{_book.Name}|{_chapter}|{_fromVerse}-{_toVerse}");
             }
         }
 
@@ -2591,8 +3297,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         // 索引開著時（例如換譯本）讓標示跟著更新。
         if (IsIndexOpen)
         {
-            OldTestament = BuildBooks(true);
-            NewTestament = BuildBooks(false);
+            OldTestament = BuildBooks(BibleSection.OldTestament);
+            NewTestament = BuildBooks(BibleSection.NewTestament);
+            Deuterocanon = BuildBooks(BibleSection.Deuterocanon);
             IndexChapters = BuildChapters(IndexBook);
         }
 
@@ -2608,9 +3315,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private int IndexCurrentChapter => ColumnChapter(_indexColumn);
 
-    private IReadOnlyList<BookEntry> BuildBooks(bool oldTestament) =>
-        BibleBooks.All
-            .Where(book => book.OldTestament == oldTestament)
+    private IReadOnlyList<BookEntry> BuildBooks(BibleSection section) =>
+        BibleBooks.Everything
+            .Where(book => book.Section == section)
             .Select(book => new BookEntry(book, book == IndexCurrentBook))
             .ToList();
 

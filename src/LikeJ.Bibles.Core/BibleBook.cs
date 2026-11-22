@@ -1,9 +1,32 @@
 namespace LikeJ.Bibles.Core;
 
-/// <summary>聖經各卷的簡寫、全名與章數；簡寫沿用台灣教會常用的單字縮寫。</summary>
-public sealed record BibleBook(string Short, string Name, int Chapters, bool OldTestament)
+/// <summary>書卷所屬的大分類；次經不併入舊約，索引與版本挑選都要分開。</summary>
+public enum BibleSection
 {
-    public string Testament => OldTestament ? "舊約" : "新約";
+    OldTestament,
+    NewTestament,
+    Deuterocanon,
+}
+
+/// <summary>聖經各卷的簡寫、全名與章數；簡寫沿用台灣教會常用的單字縮寫。</summary>
+public sealed record BibleBook(
+    string Short,
+    string Name,
+    int Chapters,
+    bool OldTestament,
+    BibleSection? SectionHint = null)
+{
+    public BibleSection Section =>
+        SectionHint ?? (OldTestament ? BibleSection.OldTestament : BibleSection.NewTestament);
+
+    public string Testament => Section switch
+    {
+        BibleSection.OldTestament => "舊約",
+        BibleSection.NewTestament => "新約",
+        _ => "次經",
+    };
+
+    public bool IsDeuterocanon => Section == BibleSection.Deuterocanon;
 }
 
 public static class BibleBooks
@@ -81,14 +104,29 @@ public static class BibleBooks
     ];
 
     /// <summary>
+    /// 正典以外的兩部作品。資料在 data\次經，與 66 卷分開放；
+    /// 卷名、章數以 docs\07-次經資料規格.md 為準。
+    /// </summary>
+    public static readonly IReadOnlyList<BibleBook> Deuterocanon =
+    [
+        new("以諾", "以諾一書", 108, false, BibleSection.Deuterocanon),
+        new("禧年", "禧年書", 50, false, BibleSection.Deuterocanon),
+    ];
+
+    /// <summary>正典在前、次經在後；標記排序與參照查找用。</summary>
+    public static readonly IReadOnlyList<BibleBook> Everything = [.. All, .. Deuterocanon];
+
+    /// <summary>
     /// 下一章；到卷末就接下一卷第 1 章，啟示錄最後一章之後回傳 null。
+    /// 次經只在同一部作品內前進，不跨到別的作品（版本會跟著對不上）。
     /// 放在 Core 是因為「跨卷接續」是規則，不是畫面細節。
     /// </summary>
     public static (BibleBook Book, int Chapter)? Next(BibleBook book, int chapter)
     {
         if (chapter < book.Chapters) return (book, chapter + 1);
+        if (book.IsDeuterocanon) return null;
 
-        var index = IndexOf(book);
+        var index = CanonicalIndexOf(book);
         return index >= 0 && index + 1 < All.Count ? (All[index + 1], 1) : null;
     }
 
@@ -96,16 +134,26 @@ public static class BibleBooks
     public static (BibleBook Book, int Chapter)? Previous(BibleBook book, int chapter)
     {
         if (chapter > 1) return (book, chapter - 1);
+        if (book.IsDeuterocanon) return null;
 
-        var index = IndexOf(book);
+        var index = CanonicalIndexOf(book);
         return index > 0 ? (All[index - 1], All[index - 1].Chapters) : null;
     }
 
-    /// <summary>在正典順序中的位置；找不到時 -1。</summary>
-    public static int IndexOf(BibleBook book)
+    /// <summary>在正典 66 卷中的位置；找不到時 -1。</summary>
+    static int CanonicalIndexOf(BibleBook book)
     {
         for (var i = 0; i < All.Count; i++)
             if (All[i] == book) return i;
+
+        return -1;
+    }
+
+    /// <summary>在正典加次經的順序中的位置（標記載入面板後的排序）；找不到時 -1。</summary>
+    public static int IndexOf(BibleBook book)
+    {
+        for (var i = 0; i < Everything.Count; i++)
+            if (Everything[i] == book) return i;
 
         return -1;
     }
@@ -120,9 +168,9 @@ public static class BibleBooks
 
         var text = value.Trim();
 
-        var exact = All.FirstOrDefault(book => book.Short == text || book.Name == text);
+        var exact = Everything.FirstOrDefault(book => book.Short == text || book.Name == text);
         if (exact is not null) return exact;
 
-        return All.FirstOrDefault(book => book.Name.StartsWith(text, StringComparison.Ordinal));
+        return Everything.FirstOrDefault(book => book.Name.StartsWith(text, StringComparison.Ordinal));
     }
 }

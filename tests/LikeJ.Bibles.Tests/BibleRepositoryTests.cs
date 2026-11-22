@@ -79,4 +79,24 @@ public class BibleRepositoryTests
 
         Assert.Equal("In the beginning God created the heaven and the earth.", verse.Text);
     }
+
+    [Fact]
+    public void Reads_deuterocanon_from_the_sibling_folder()
+    {
+        var enoch = BibleBooks.Find("以諾一書")!;
+        var jubilees = BibleBooks.Find("禧年書")!;
+
+        Assert.Equal(108, Repository.LoadBook("enoch_zh", enoch).Count);
+        Assert.Equal(50, Repository.LoadBook("jubilees_zh", jubilees).Count);
+        Assert.NotEmpty(Repository.Read("enoch_charles1917", BibleReference.TryParse("以諾一書 1:1")!));
+    }
+
+    [Fact]
+    public void Search_in_a_single_work_edition_only_scans_that_work()
+    {
+        var hits = BibleSearch.Search(Repository, "enoch_zh", "的", 20);
+
+        Assert.NotEmpty(hits);
+        Assert.All(hits, hit => Assert.Equal("以諾一書", hit.Book.Name));
+    }
 }

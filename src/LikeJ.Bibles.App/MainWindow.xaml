@@ -52,172 +52,15 @@
                             </Border>
 
                             <!-- 整格：右鍵開複製選單；被整節選取時鋪一層淡米色（不加框線）。 -->
-                            <Border Grid.Column="1" Tag="{Binding}"
-                                    ContextMenuOpening="OnVerseContextMenuOpening">
+                            <Border Grid.Column="1">
                                 <Border.Style>
                                     <Style TargetType="Border">
                                         <Setter Property="Margin" Value="0,0,16,8" />
-                                        <Setter Property="Background" Value="Transparent" />
-                                        <Style.Triggers>
-                                            <!-- 標記：長期狀態，只是紙上一層很淡的色；選取排在後面，當下優先。 -->
-                                            <DataTrigger Binding="{Binding MarkLevel}" Value="1">
-                                                <Setter Property="Background" Value="{StaticResource Mark1Brush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding MarkLevel}" Value="2">
-                                                <Setter Property="Background" Value="{StaticResource Mark2Brush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding MarkLevel}" Value="3">
-                                                <Setter Property="Background" Value="{StaticResource Mark3Brush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding MarkLevel}" Value="4">
-                                                <Setter Property="Background" Value="{StaticResource Mark4Brush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding MarkLevel}" Value="5">
-                                                <Setter Property="Background" Value="{StaticResource Mark5Brush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
+                                        <!-- 標記：長期狀態，只是紙上一層很淡的色；分類色票由轉換器取。 -->
+                                        <Setter Property="Background"
+                                                Value="{Binding MarkLevel, Converter={StaticResource MarkLevelBrush}}" />
                                     </Style>
                                 </Border.Style>
-                                <Border.ContextMenu>
-                                    <ContextMenu Style="{StaticResource VerseMenu}">
-                                        <MenuItem Header="複製選取的段落（含章節）" CommandParameter="selection"
-                                                  Style="{StaticResource VerseMenuItem}"
-                                                  Click="OnCopySelectionClick"
-                                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                        <MenuItem Header="複製這一節（經文）" Style="{StaticResource VerseMenuItem}"
-                                                  CommandParameter="verse"
-                                                  Click="OnCopyVerseClick"
-                                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                        <MenuItem Header="複製這一節（含章節）" Style="{StaticResource VerseMenuItem}"
-                                                  CommandParameter="verseRef"
-                                                  Click="OnCopyVerseWithReferenceClick"
-                                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                        <Separator Style="{StaticResource VerseMenuSeparator}" />
-                                        <MenuItem Header="複製整章（含章節）" Style="{StaticResource VerseMenuItem}"
-                                                  Click="OnCopyChapterClick"
-                                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                        <Separator Style="{StaticResource VerseMenuSeparator}" />
-                                        <MenuItem Header="標記" Style="{StaticResource VerseMenuItem}"
-                                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="1">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark1Brush}" />
-                                                        <TextBlock Text="層級 1" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="2">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark2Brush}" />
-                                                        <TextBlock Text="層級 2" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="3">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark3Brush}" />
-                                                        <TextBlock Text="層級 3" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="4">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark4Brush}" />
-                                                        <TextBlock Text="層級 4" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="5">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark5Brush}" />
-                                                        <TextBlock Text="層級 5" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <Separator Style="{StaticResource VerseMenuSeparator}" />
-                                            <MenuItem Header="取消標記" Style="{StaticResource VerseMenuItem}"
-                                                      Click="OnMarkLevelClick" CommandParameter="0" />
-                                        </MenuItem>
-                                        <MenuItem Header="標記整章" Style="{StaticResource VerseMenuItem}"
-                                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="1">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark1Brush}" />
-                                                        <TextBlock Text="層級 1" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="2">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark2Brush}" />
-                                                        <TextBlock Text="層級 2" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="3">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark3Brush}" />
-                                                        <TextBlock Text="層級 3" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="4">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark4Brush}" />
-                                                        <TextBlock Text="層級 4" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="5">
-                                                <MenuItem.Header>
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                Background="{StaticResource Mark5Brush}" />
-                                                        <TextBlock Text="層級 5" />
-                                                    </StackPanel>
-                                                </MenuItem.Header>
-                                            </MenuItem>
-                                            <Separator Style="{StaticResource VerseMenuSeparator}" />
-                                            <MenuItem Header="取消整章標記" Style="{StaticResource VerseMenuItem}"
-                                                      Click="OnChapterMarkLevelClick" CommandParameter="0" />
-                                        </MenuItem>
-                                        <MenuItem Header="取消這一欄的選取" CommandParameter="clearColumn"
-                                                  Style="{StaticResource VerseMenuItem}"
-                                                  Click="OnClearSelectionClick"
-                                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                        <MenuItem Header="取消全部選取" CommandParameter="clear"
-                                                  Style="{StaticResource VerseMenuItem}"
-                                                  Click="OnClearSelectionClick" />
-                                    </ContextMenu>
-                                </Border.ContextMenu>
                                 <Grid>
                                 <DockPanel>
                                     <DockPanel.Style>
@@ -229,8 +72,8 @@
                                                         <Condition Binding="{Binding IsSelected}" Value="True" />
                                                         <Condition Binding="{Binding MarkLevel}" Value="0" />
                                                     </MultiDataTrigger.Conditions>
-                                                    <!-- 沒有標記的節：鋪一層中性灰當選取底（不是暖米色，避免和層級顏色搶）。
-                                                         有標記的節不鋪底，只留列底磚紅線，讓層級顏色原樣透出來。 -->
+                                                    <!-- 沒有標記的節：鋪一層中性灰當選取底（不是暖米色，避免和分類顏色搶）。
+                                                         有標記的節不鋪底，只留列底磚紅線，讓分類顏色原樣透出來。 -->
                                                     <Setter Property="Background" Value="{StaticResource SelectionNeutralBrush}" />
                                                 </MultiDataTrigger>
                                             </Style.Triggers>
@@ -255,7 +98,46 @@
                                         </TextBlock>
                                     </Button>
                                     <controls:SelectableVerse VerseText="{Binding Text, Mode=OneWay}"
-                                                              Style="{StaticResource SelectableBodyText}" />
+                                                              Highlights="{Binding Highlights, Mode=OneWay}"
+                                                              Tag="{Binding}"
+                                                              ContextMenuOpening="OnVerseContextMenuOpening"
+                                                              Style="{StaticResource SelectableBodyText}">
+                                        <!-- 選單要掛在 RichTextBox 本身：它只要 ContextMenu 不是 null 就不會開內建的
+                                             剪下／複製／貼上選單，右鍵才會出現我們的項目（第三十七輪）。 -->
+                                        <controls:SelectableVerse.ContextMenu>
+                                            <ContextMenu Style="{StaticResource VerseMenu}">
+                                                <MenuItem Header="複製選取的段落（含章節）" CommandParameter="selection"
+                                                          Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnCopySelectionClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <MenuItem Header="複製這一節（經文）" Style="{StaticResource VerseMenuItem}"
+                                                          CommandParameter="verse"
+                                                          Click="OnCopyVerseClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <MenuItem Header="複製這一節（含章節）" Style="{StaticResource VerseMenuItem}"
+                                                          CommandParameter="verseRef"
+                                                          Click="OnCopyVerseWithReferenceClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <Separator Style="{StaticResource VerseMenuSeparator}" />
+                                                <MenuItem Header="複製整章（含章節）" Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnCopyChapterClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <Separator Style="{StaticResource VerseMenuSeparator}" />
+                                                <MenuItem Header="取消文字標記" Style="{StaticResource VerseMenuItem}" Uid="clearSpanMenu"
+                                                  Click="OnClearSpanMenuClick" Visibility="Collapsed" />
+                                        <MenuItem Header="文字標記…" Style="{StaticResource VerseMenuItem}" Uid="spanMarkMenu" />
+                                                <MenuItem Header="標記" Style="{StaticResource VerseMenuItem}" Uid="verseMarkMenu" />
+                                                <MenuItem Header="標記整章" Style="{StaticResource VerseMenuItem}" Uid="chapterMarkMenu" />
+                                                <MenuItem Header="取消這一欄的選取" CommandParameter="clearColumn"
+                                                          Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnClearSelectionClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <MenuItem Header="取消全部選取" CommandParameter="clear"
+                                                          Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnClearSelectionClick" />
+                                            </ContextMenu>
+                                        </controls:SelectableVerse.ContextMenu>
+                                    </controls:SelectableVerse>
                                 </DockPanel>
                                 <!-- 選取再加一條底線：標記底色疊上米色之後，
                                      純看顏色仍可能誤判，磚紅細線是「現在選到這裡」最清楚的訊號。 -->
@@ -284,179 +166,14 @@
              點節號就能選這一節（再點取消、Shift 連選），選中的行給米色底；
              點另一欄的節號不會清掉原本那一欄的選取，兩個譯本可以各選幾節一起複製。 -->
         <DataTemplate x:Key="VerseLineRow">
-            <Border Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                    ContextMenuOpening="OnVerseContextMenuOpening">
+            <Border>
                 <Border.Style>
                     <Style TargetType="Border">
-                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="Background"
+                                Value="{Binding MarkLevel, Converter={StaticResource MarkLevelBrush}}" />
                         <Setter Property="Margin" Value="0,0,0,8" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding MarkLevel}" Value="1">
-                                <Setter Property="Background" Value="{StaticResource Mark1Brush}" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding MarkLevel}" Value="2">
-                                <Setter Property="Background" Value="{StaticResource Mark2Brush}" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding MarkLevel}" Value="3">
-                                <Setter Property="Background" Value="{StaticResource Mark3Brush}" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding MarkLevel}" Value="4">
-                                <Setter Property="Background" Value="{StaticResource Mark4Brush}" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding MarkLevel}" Value="5">
-                                <Setter Property="Background" Value="{StaticResource Mark5Brush}" />
-                            </DataTrigger>
-                        </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <Border.ContextMenu>
-                    <ContextMenu Style="{StaticResource VerseMenu}">
-                        <MenuItem Header="複製選取的段落（含章節）" CommandParameter="selection"
-                                  Style="{StaticResource VerseMenuItem}"
-                                  Click="OnCopySelectionClick" />
-                        <Separator Style="{StaticResource VerseMenuSeparator}" />
-                        <MenuItem Header="複製這一節（經文）" Style="{StaticResource VerseMenuItem}"
-                                  Click="OnCopyVerseClick"
-                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                        <MenuItem Header="複製這一節（含章節）" Style="{StaticResource VerseMenuItem}"
-                                  Click="OnCopyVerseWithReferenceClick"
-                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                        <Separator Style="{StaticResource VerseMenuSeparator}" />
-                        <MenuItem Header="複製整章（含章節）" Style="{StaticResource VerseMenuItem}"
-                                  Click="OnCopyChapterClick"
-                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                        <Separator Style="{StaticResource VerseMenuSeparator}" />
-                        <!-- 標記：五個層級（紙上五種很淡的底色）。同一節再選一次別的層級就是改層級。 -->
-                        <MenuItem Header="標記" Style="{StaticResource VerseMenuItem}"
-                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="1">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark1Brush}" />
-                                        <TextBlock Text="層級 1" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="2">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark2Brush}" />
-                                        <TextBlock Text="層級 2" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="3">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark3Brush}" />
-                                        <TextBlock Text="層級 3" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="4">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark4Brush}" />
-                                        <TextBlock Text="層級 4" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnMarkLevelClick" CommandParameter="5">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark5Brush}" />
-                                        <TextBlock Text="層級 5" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <Separator Style="{StaticResource VerseMenuSeparator}" />
-                            <MenuItem Header="取消標記" Style="{StaticResource VerseMenuItem}"
-                                      Click="OnMarkLevelClick" CommandParameter="0" />
-                        </MenuItem>
-                        <MenuItem Header="標記整章" Style="{StaticResource VerseMenuItem}"
-                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="1">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark1Brush}" />
-                                        <TextBlock Text="層級 1" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="2">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark2Brush}" />
-                                        <TextBlock Text="層級 2" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="3">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark3Brush}" />
-                                        <TextBlock Text="層級 3" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="4">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark4Brush}" />
-                                        <TextBlock Text="層級 4" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnChapterMarkLevelClick" CommandParameter="5">
-                                <MenuItem.Header>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                Background="{StaticResource Mark5Brush}" />
-                                        <TextBlock Text="層級 5" />
-                                    </StackPanel>
-                                </MenuItem.Header>
-                            </MenuItem>
-                            <Separator Style="{StaticResource VerseMenuSeparator}" />
-                            <MenuItem Header="取消整章標記" Style="{StaticResource VerseMenuItem}"
-                                      Click="OnChapterMarkLevelClick" CommandParameter="0" />
-                        </MenuItem>
-                        <!-- 自由對照限定：把標記或查詢的結果帶進「右鍵的這一欄」，
-                             其他欄留在原位，兩個譯本可以並排比對同一個位置。 -->
-                        <MenuItem Header="帶入標記到這一欄…" Style="{StaticResource VerseMenuItem}"
-                                  Click="OnPickMarkForColumnClick"
-                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                        <MenuItem Header="查詢並帶入這一欄…" Style="{StaticResource VerseMenuItem}"
-                                  Click="OnPickQueryForColumnClick"
-                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                        <Separator Style="{StaticResource VerseMenuSeparator}" />
-                        <MenuItem Header="取消這一欄的選取" CommandParameter="clearColumn"
-                                  Style="{StaticResource VerseMenuItem}"
-                                  Click="OnClearSelectionClick"
-                                  Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                        <MenuItem Header="取消全部選取" CommandParameter="clear"
-                                  Style="{StaticResource VerseMenuItem}"
-                                  Click="OnClearSelectionClick" />
-                    </ContextMenu>
-                </Border.ContextMenu>
                 <Grid>
                 <DockPanel>
                     <DockPanel.Style>
@@ -490,7 +207,53 @@
                         </TextBlock>
                     </Button>
                     <controls:SelectableVerse VerseText="{Binding Text, Mode=OneWay}"
-                                              Style="{StaticResource SelectableBodyText}" />
+                                              Highlights="{Binding Highlights, Mode=OneWay}"
+                                              Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                              ContextMenuOpening="OnVerseContextMenuOpening"
+                                              Style="{StaticResource SelectableBodyText}">
+                        <!-- 選單掛在 RichTextBox 本身（理由同對照模式）：有 ContextMenu 就不會開內建的剪下／複製選單。 -->
+                        <controls:SelectableVerse.ContextMenu>
+                            <ContextMenu Style="{StaticResource VerseMenu}">
+                                <MenuItem Header="複製選取的段落（含章節）" CommandParameter="selection"
+                                          Style="{StaticResource VerseMenuItem}"
+                                          Click="OnCopySelectionClick" />
+                                <Separator Style="{StaticResource VerseMenuSeparator}" />
+                                <MenuItem Header="複製這一節（經文）" Style="{StaticResource VerseMenuItem}"
+                                          Click="OnCopyVerseClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <MenuItem Header="複製這一節（含章節）" Style="{StaticResource VerseMenuItem}"
+                                          Click="OnCopyVerseWithReferenceClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <Separator Style="{StaticResource VerseMenuSeparator}" />
+                                <MenuItem Header="複製整章（含章節）" Style="{StaticResource VerseMenuItem}"
+                                          Click="OnCopyChapterClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <Separator Style="{StaticResource VerseMenuSeparator}" />
+                                <!-- 標記：20 類（紙上五個色系、每系四階）。同一節再選一次別的分類就是改分類。 -->
+                                <MenuItem Header="取消文字標記" Style="{StaticResource VerseMenuItem}" Uid="clearSpanMenu"
+                                          Click="OnClearSpanMenuClick" Visibility="Collapsed" />
+                                <MenuItem Header="文字標記…" Style="{StaticResource VerseMenuItem}" Uid="spanMarkMenu" />
+                                <MenuItem Header="標記" Style="{StaticResource VerseMenuItem}" Uid="verseMarkMenu" />
+                                <MenuItem Header="標記整章" Style="{StaticResource VerseMenuItem}" Uid="chapterMarkMenu" />
+                                <!-- 自由對照限定：把標記或查詢的結果帶進「右鍵的這一欄」，
+                                     其他欄留在原位，兩個譯本可以並排比對同一個位置。 -->
+                                <MenuItem Header="帶入標記到這一欄…" Style="{StaticResource VerseMenuItem}"
+                                          Click="OnPickMarkForColumnClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <MenuItem Header="查詢並帶入這一欄…" Style="{StaticResource VerseMenuItem}"
+                                          Click="OnPickQueryForColumnClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <Separator Style="{StaticResource VerseMenuSeparator}" />
+                                <MenuItem Header="取消這一欄的選取" CommandParameter="clearColumn"
+                                          Style="{StaticResource VerseMenuItem}"
+                                          Click="OnClearSelectionClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <MenuItem Header="取消全部選取" CommandParameter="clear"
+                                          Style="{StaticResource VerseMenuItem}"
+                                          Click="OnClearSelectionClick" />
+                            </ContextMenu>
+                        </controls:SelectableVerse.ContextMenu>
+                    </controls:SelectableVerse>
                 </DockPanel>
                 <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource SelectionLabelBrush}"
                         IsHitTestVisible="False">
@@ -529,14 +292,16 @@
             </Grid.ColumnDefinitions>
 
             <!-- 左邊不再是品牌字：頁籤自己就說明這是什麼，把橫向空間留給頁籤。 -->
-            <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+            <ScrollViewer Grid.Column="0" x:Name="TabsScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                          AllowDrop="True" DragOver="OnTabDragOver" Drop="OnTabDrop" DragLeave="OnTabDragLeave"
                           Focusable="False">
                 <ScrollViewer.Resources>
                     <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
                 </ScrollViewer.Resources>
                 <!-- 「＋」緊接在最後一個頁籤後面，跟著頁籤一起捲，不要飛到視窗另一邊。 -->
                 <StackPanel Orientation="Horizontal">
-                    <ItemsControl ItemsSource="{Binding Tabs}" Focusable="False">
+                    <Grid>
+                    <ItemsControl x:Name="TabsHost" ItemsSource="{Binding Tabs}" Focusable="False">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <StackPanel Orientation="Horizontal" />
@@ -546,13 +311,16 @@
                         <DataTemplate>
                             <!-- 選中的那頁底下留一條磚紅，像夾了書籤。
                                  線只跨標題文字、不連到 ×，才不會和查詢框的底線併成一條表格線。 -->
-                            <Border Margin="0,0,4,0" Padding="10,5,6,0" Background="Transparent">
+                            <Border x:Name="TabItemRoot" Margin="0,0,4,0" Padding="10,5,6,0" Background="Transparent"
+                                    PreviewMouseLeftButtonDown="OnTabDragStart" PreviewMouseMove="OnTabDragMove">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
                                         <Button x:Name="TabTitle" Style="{StaticResource TabTitleButton}" Content="{Binding Title}"
                                                 AutomationProperties.AutomationId="TabTitle"
-                                                Tag="{Binding}" Click="OnTabClick" ToolTip="{Binding Title}"
-                                                AutomationProperties.Name="{Binding Title}" />
+                                                Tag="{Binding}" Click="OnTabClick"
+                                                ToolTip="{Binding Title, StringFormat={}{0}（拖曳可調整順序）}"
+                                                AutomationProperties.Name="{Binding Title}"
+                                                AutomationProperties.HelpText="拖曳標題可調整頁籤順序" />
                                         <Button Content="×" Tag="{Binding}" Click="OnCloseTabClick" Margin="4,0,0,0"
                                                 AutomationProperties.AutomationId="TabClose"
                                                 ToolTip="關閉頁籤" AutomationProperties.Name="關閉頁籤">
@@ -578,10 +346,19 @@
                                     <Setter TargetName="TabUnderline" Property="Background"
                                             Value="{StaticResource AccentBrush}" />
                                 </DataTrigger>
+                                <!-- 拖曳中把原頁籤壓淡，讓插入位置那條線更清楚。 -->
+                                <DataTrigger Binding="{Binding IsDragging}" Value="True">
+                                    <Setter TargetName="TabItemRoot" Property="Opacity" Value="0.4" />
+                                </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                    <!-- 拖曳插入位置：跟著頁籤內容一起捲，2px 磚紅線，不接收滑鼠。 -->
+                    <Border x:Name="TabDropIndicator" Width="2" Height="22" HorizontalAlignment="Left"
+                            VerticalAlignment="Center" Background="{StaticResource AccentBrush}"
+                            CornerRadius="1" Visibility="Collapsed" IsHitTestVisible="False" />
+                    </Grid>
 
                     <Button x:Name="AddTabButton" Content="＋" Style="{StaticResource TabCloseButton}"
                             Click="OnAddTabClick" VerticalAlignment="Center" Margin="4,0,0,0"
@@ -828,7 +605,7 @@
                                          撐滿整條，× 疊在上面時仍點得到。 -->
                                     <Grid>
                                     <ComboBox Style="{StaticResource VersionPicker}"
-                                              ItemsSource="{Binding DataContext.Versions, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                              ItemsSource="{Binding AvailableVersions}"
                                               DisplayMemberPath="Name"
                                               SelectedItem="{Binding Version, Mode=TwoWay}"
                                               AutomationProperties.AutomationId="{Binding PickerAutomationId}"
@@ -1088,9 +865,9 @@
                         </Button>
                         <!-- 查哪個譯本由這裡決定，不必先切閱讀欄的譯本。 -->
                         <ComboBox x:Name="SearchVersionPicker" Style="{StaticResource SmallPicker}"
-                                  ItemsSource="{Binding Versions}" DisplayMemberPath="Name"
+                                  ItemsSource="{Binding SearchScopes}" DisplayMemberPath="Name"
                                   SelectedItem="{Binding SearchVersion, Mode=TwoWay}"
-                                  AutomationProperties.Name="搜尋版本" ToolTip="要查哪一個譯本" />
+                                  AutomationProperties.Name="搜尋版本" ToolTip="要查哪一個譯本，或一整組次經" />
                     </StackPanel>
 
                     <!-- 錯誤就近：訊息貼在輸入框正下方，不要讓眼睛跑到右上角或頁底找原因。 -->
@@ -1160,6 +937,7 @@
                 </Grid>
 
                 <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                              x:Name="SearchResultsScroller"
                               AutomationProperties.AutomationId="SearchResultsScroller">
                     <ScrollViewer.Resources>
                         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
@@ -1184,62 +962,13 @@
                                     <Button Style="{StaticResource SearchHitRow}" Tag="{Binding Hit}"
                                             Click="OnSearchHitClick"
                                             AutomationProperties.Name="{Binding Reference}"
-                                            ToolTip="跳到這一節（右鍵可帶回指定欄）">
+                                           >
                                         <!-- 右鍵：把這一節帶回指定欄（只有自由對照、多於一欄時才出現）。 -->
                                         <Button.ContextMenu>
                                             <ContextMenu Style="{StaticResource VerseMenu}"
                                                          Opened="OnSearchHitMenuOpened">
                                                 <!-- 右鍵直接標記這一節，不必先跳過去再標。 -->
-                                                <MenuItem Header="標記" Style="{StaticResource VerseMenuItem}">
-                                                    <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnSearchHitMarkLevelClick" CommandParameter="1">
-                                                        <MenuItem.Header>
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <Border Width="12" Height="12" Background="{StaticResource Mark1Brush}"
-                                                                        BorderThickness="1" BorderBrush="{StaticResource RuleBrush}" VerticalAlignment="Center" />
-                                                                <TextBlock Text="層級 1" Margin="8,0,0,0" />
-                                                            </StackPanel>
-                                                        </MenuItem.Header>
-                                                    </MenuItem>
-                                                    <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnSearchHitMarkLevelClick" CommandParameter="2">
-                                                        <MenuItem.Header>
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <Border Width="12" Height="12" Background="{StaticResource Mark2Brush}"
-                                                                        BorderThickness="1" BorderBrush="{StaticResource RuleBrush}" VerticalAlignment="Center" />
-                                                                <TextBlock Text="層級 2" Margin="8,0,0,0" />
-                                                            </StackPanel>
-                                                        </MenuItem.Header>
-                                                    </MenuItem>
-                                                    <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnSearchHitMarkLevelClick" CommandParameter="3">
-                                                        <MenuItem.Header>
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <Border Width="12" Height="12" Background="{StaticResource Mark3Brush}"
-                                                                        BorderThickness="1" BorderBrush="{StaticResource RuleBrush}" VerticalAlignment="Center" />
-                                                                <TextBlock Text="層級 3" Margin="8,0,0,0" />
-                                                            </StackPanel>
-                                                        </MenuItem.Header>
-                                                    </MenuItem>
-                                                    <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnSearchHitMarkLevelClick" CommandParameter="4">
-                                                        <MenuItem.Header>
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <Border Width="12" Height="12" Background="{StaticResource Mark4Brush}"
-                                                                        BorderThickness="1" BorderBrush="{StaticResource RuleBrush}" VerticalAlignment="Center" />
-                                                                <TextBlock Text="層級 4" Margin="8,0,0,0" />
-                                                            </StackPanel>
-                                                        </MenuItem.Header>
-                                                    </MenuItem>
-                                                    <MenuItem Style="{StaticResource VerseMenuItem}" Click="OnSearchHitMarkLevelClick" CommandParameter="5">
-                                                        <MenuItem.Header>
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <Border Width="12" Height="12" Background="{StaticResource Mark5Brush}"
-                                                                        BorderThickness="1" BorderBrush="{StaticResource RuleBrush}" VerticalAlignment="Center" />
-                                                                <TextBlock Text="層級 5" Margin="8,0,0,0" />
-                                                            </StackPanel>
-                                                        </MenuItem.Header>
-                                                    </MenuItem>
-                                                    <Separator Style="{StaticResource VerseMenuSeparator}" />
-                                                    <MenuItem Header="取消標記" Style="{StaticResource VerseMenuItem}"
-                                                              Click="OnSearchHitMarkLevelClick" CommandParameter="0" />
-                                                </MenuItem>
+                                                <MenuItem Header="標記" Style="{StaticResource VerseMenuItem}" Uid="searchMarkMenu" />
                                                 <MenuItem Header="帶回指定欄" Style="{StaticResource VerseMenuItem}"
                                                           CommandParameter="toColumn">
                                                     <MenuItem Header="第 1 欄" Click="OnSearchHitToColumnClick" CommandParameter="0" />
@@ -1262,30 +991,14 @@
                                                        FontWeight="Normal"
                                                        TextWrapping="NoWrap"
                                                        Margin="0,2,20,0" VerticalAlignment="Top" />
-                                            <!-- 標記跟閱讀區一樣是「底色」：經文鋪一層很淡的色，沒標記就不鋪。
-                                                 底線是「選取」才有的東西，清單不需要。 -->
-                                            <Border Grid.Column="1" MaxWidth="720" HorizontalAlignment="Left"
-                                                    Padding="6,1">
+                                            <!-- 查詢結果吃滿整列寬度（使用者原話「查詢時好像沒辦法全寬度顯示經文？」）：
+                                                 不要套閱讀區的 720 上限，否則寬視窗右半邊全空、經文提早折行。
+                                                 標記跟閱讀區一樣是「底色」，底線留給選取。 -->
+                                            <Border Grid.Column="1" Padding="6,1">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="Transparent" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding MarkLevel}" Value="1">
-                                                                <Setter Property="Background" Value="{StaticResource Mark1Brush}" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MarkLevel}" Value="2">
-                                                                <Setter Property="Background" Value="{StaticResource Mark2Brush}" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MarkLevel}" Value="3">
-                                                                <Setter Property="Background" Value="{StaticResource Mark3Brush}" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MarkLevel}" Value="4">
-                                                                <Setter Property="Background" Value="{StaticResource Mark4Brush}" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MarkLevel}" Value="5">
-                                                                <Setter Property="Background" Value="{StaticResource Mark5Brush}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
+                                                        <Setter Property="Background"
+                                                                Value="{Binding MarkLevel, Converter={StaticResource MarkLevelBrush}}" />
                                                     </Style>
                                                 </Border.Style>
                                                 <controls:HighlightedText Style="{StaticResource SearchHitText}"
@@ -1367,25 +1080,73 @@
                 </Grid.RowDefinitions>
 
                 <!-- 標頭跟搜尋結果同一套：左邊標題；面板的關閉交給頂列的「關閉標記」，這裡不再放一顆重複的。
-                     層級篩選跟在標題後面同一行，不再自己佔一列（小型視窗才留得住高度）。 -->
-                <Grid Grid.Row="0" Margin="0,0,0,16">
+                     20 類篩選排在標題下一列、可換行；勾了才列出那一類，全部不勾＝全部顯示。
+                     每類可改名（右鍵或雙擊），名稱與勾選狀態都會存進 settings.json。 -->
+                <StackPanel Grid.Row="0" Margin="0,0,0,12">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="{Binding MarkPanelTitle}" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding MarkCountLabel}" Style="{StaticResource Subhead}"
                                    Margin="12,0,0,0" VerticalAlignment="Center" />
-                        <!-- 層級篩選：勾了才列出來。五個都在預設值，要只看某一級就把其他四個取消。 -->
-                        <CheckBox Style="{StaticResource MarkLevelCheck}" Content="L1" Tag="{StaticResource Mark1Brush}"
-                                  Margin="24,0,0,0" IsChecked="{Binding ShowMarkLevel1}" AutomationProperties.Name="顯示層級 1" />
-                        <CheckBox Style="{StaticResource MarkLevelCheck}" Content="L2" Tag="{StaticResource Mark2Brush}"
-                                  IsChecked="{Binding ShowMarkLevel2}" AutomationProperties.Name="顯示層級 2" />
-                        <CheckBox Style="{StaticResource MarkLevelCheck}" Content="L3" Tag="{StaticResource Mark3Brush}"
-                                  IsChecked="{Binding ShowMarkLevel3}" AutomationProperties.Name="顯示層級 3" />
-                        <CheckBox Style="{StaticResource MarkLevelCheck}" Content="L4" Tag="{StaticResource Mark4Brush}"
-                                  IsChecked="{Binding ShowMarkLevel4}" AutomationProperties.Name="顯示層級 4" />
-                        <CheckBox Style="{StaticResource MarkLevelCheck}" Content="L5" Tag="{StaticResource Mark5Brush}"
-                                  IsChecked="{Binding ShowMarkLevel5}" AutomationProperties.Name="顯示層級 5" />
+                        <!-- 三種型態各自開關：只想看文字標記時，不必把整章、整節的列一起翻。
+                             用 MarkTypeCheck（小圓點，不必給 Tag）；括號是該型態的筆數。 -->
+                        <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                  Content="{Binding ChapterMarkCount}" ContentStringFormat="卷章（{0}）"
+                                  IsChecked="{Binding ShowChapterMarks, Mode=TwoWay}"
+                                  AutomationProperties.Name="顯示整章標記" />
+                        <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                  Content="{Binding VerseMarkCount}" ContentStringFormat="經節（{0}）"
+                                  IsChecked="{Binding ShowVerseMarks, Mode=TwoWay}"
+                                  AutomationProperties.Name="顯示整節標記" />
+                        <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                  Content="{Binding SpanMarkCount}" ContentStringFormat="文字（{0}）"
+                                  IsChecked="{Binding ShowSpanMarks, Mode=TwoWay}"
+                                  AutomationProperties.Name="顯示文字標記" />
                     </StackPanel>
-                </Grid>
+                    <ItemsControl ItemsSource="{Binding MarkCategories}" Margin="0,8,0,0" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,4">
+                                    <CheckBox Tag="{Binding Number, Converter={StaticResource MarkLevelBrush}}"
+                                              IsChecked="{Binding IsVisible, Mode=TwoWay}"
+                                              MouseDoubleClick="OnMarkCategoryRenameRequested"
+                                              MouseRightButtonUp="OnMarkCategoryRenameRequested"
+                                              AutomationProperties.Name="{Binding DisplayName}"
+                                              ToolTip="勾選＝只顯示這一類；全部不勾＝顯示全部。按右鍵或雙擊可改名。">
+                                        <CheckBox.Style>
+                                            <Style TargetType="CheckBox" BasedOn="{StaticResource MarkLevelCheck}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRenaming}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </CheckBox.Style>
+                                        <TextBlock Text="{Binding Caption}" MaxWidth="160"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </CheckBox>
+                                    <!-- 改名就在原位換成輸入框：不開對話框，清單位置不會跳。 -->
+                                    <TextBox Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}"
+                                             Visibility="{Binding IsRenaming, Converter={StaticResource BoolToVisibility}}"
+                                             IsVisibleChanged="OnMarkCategoryRenameBoxVisible"
+                                             KeyDown="OnMarkCategoryRenameKeyDown"
+                                             LostKeyboardFocus="OnMarkCategoryRenameLostFocus"
+                                             MinWidth="90" FontSize="12" Padding="4,2" Margin="0,0,16,0"
+                                             AutomationProperties.Name="分類名稱"
+                                             VerticalAlignment="Center"
+                                             Background="{StaticResource PaperBrush}"
+                                             BorderBrush="{StaticResource AccentBrush}"
+                                             Foreground="{StaticResource InkBrush}"
+                                             ToolTip="輸入新名稱，Enter 確定、Esc 取消" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
 
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
                               AutomationProperties.AutomationId="MarkPanelScroller">
@@ -1402,70 +1163,11 @@
                                     <Button Style="{StaticResource SearchHitRow}" Tag="{Binding}"
                                             Click="OnMarkRowClick"
                                             AutomationProperties.Name="{Binding Reference}"
-                                            ToolTip="跳到這一節（右鍵可改層級、帶回指定欄）">
-                                        <!-- 右鍵改層級：不必先跳過去、也不必從經文重新標一次。 -->
+                                           >
+                                        <!-- 右鍵改分類：不必先跳過去、也不必從經文重新標一次。 -->
                                         <Button.ContextMenu>
                                             <ContextMenu Style="{StaticResource VerseMenu}" Opened="OnMarkRowMenuOpened">
-                                                <MenuItem Style="{StaticResource VerseMenuItem}"
-                                                          Click="OnMarkRowLevelClick" CommandParameter="1"
-                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Header>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                                    BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                    Background="{StaticResource Mark1Brush}" />
-                                                            <TextBlock Text="L1" />
-                                                        </StackPanel>
-                                                    </MenuItem.Header>
-                                                </MenuItem>
-                                                <MenuItem Style="{StaticResource VerseMenuItem}"
-                                                          Click="OnMarkRowLevelClick" CommandParameter="2"
-                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Header>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                                    BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                    Background="{StaticResource Mark2Brush}" />
-                                                            <TextBlock Text="L2" />
-                                                        </StackPanel>
-                                                    </MenuItem.Header>
-                                                </MenuItem>
-                                                <MenuItem Style="{StaticResource VerseMenuItem}"
-                                                          Click="OnMarkRowLevelClick" CommandParameter="3"
-                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Header>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                                    BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                    Background="{StaticResource Mark3Brush}" />
-                                                            <TextBlock Text="L3" />
-                                                        </StackPanel>
-                                                    </MenuItem.Header>
-                                                </MenuItem>
-                                                <MenuItem Style="{StaticResource VerseMenuItem}"
-                                                          Click="OnMarkRowLevelClick" CommandParameter="4"
-                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Header>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                                    BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                    Background="{StaticResource Mark4Brush}" />
-                                                            <TextBlock Text="L4" />
-                                                        </StackPanel>
-                                                    </MenuItem.Header>
-                                                </MenuItem>
-                                                <MenuItem Style="{StaticResource VerseMenuItem}"
-                                                          Click="OnMarkRowLevelClick" CommandParameter="5"
-                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                                                    <MenuItem.Header>
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <Border Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                                    BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
-                                                                    Background="{StaticResource Mark5Brush}" />
-                                                            <TextBlock Text="L5" />
-                                                        </StackPanel>
-                                                    </MenuItem.Header>
-                                                </MenuItem>
+                                                <MenuItem Header="改分類" Style="{StaticResource VerseMenuItem}" Uid="rowMarkMenu" />
                                                 <Separator Style="{StaticResource VerseMenuSeparator}" />
                                                 <!-- 自由對照限定：直接把這個標記帶回第 N 欄，不必先跳到那一欄再開面板。
                                                      欄數與模式在選單打開時才決定（OnMarkRowMenuOpened），自由模式之外整項隱藏。 -->
@@ -1493,55 +1195,58 @@
                                                 <ColumnDefinition Width="168" />
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
-                                            <!-- 色塊＋「L3」標籤：12px 的淡色在紙上幾乎看不見，
-                                                 面板裡色塊是唯一的層級訊號，所以再補一個文字層級。 -->
+                                            <!-- 色塊＋分類名稱：12px 的淡色在紙上幾乎看不見，
+                                                 面板裡色塊是唯一的顏色訊號，所以再補上名稱（沒命名就是「分類 N」）。 -->
                                             <StackPanel Grid.Column="0" Orientation="Horizontal"
                                                         Margin="0,0,12,0" VerticalAlignment="Top">
                                                 <Border Width="12" Height="12" Margin="0,4,6,0" VerticalAlignment="Top"
-                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="{StaticResource Mark1Brush}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Level}" Value="2">
-                                                                    <Setter Property="Background" Value="{StaticResource Mark2Brush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding Level}" Value="3">
-                                                                    <Setter Property="Background" Value="{StaticResource Mark3Brush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding Level}" Value="4">
-                                                                    <Setter Property="Background" Value="{StaticResource Mark4Brush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding Level}" Value="5">
-                                                                    <Setter Property="Background" Value="{StaticResource Mark5Brush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                </Border>
-                                                <TextBlock Text="{Binding Level, StringFormat='L{0}'}"
+                                                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                                        Background="{Binding Level, Converter={StaticResource MarkLevelBrush}}" />
+                                                <TextBlock Text="{Binding CategoryLabel}"
                                                            Style="{StaticResource StatusText}" FontWeight="Normal"
+                                                           MaxWidth="120" TextTrimming="CharacterEllipsis"
                                                            VerticalAlignment="Top" Margin="0,2,0,0" />
                                             </StackPanel>
-                                            <!-- 章標記就寫「詩篇 91」，不必再加「整章」（一看就知道沒有節號）。 -->
-                        <TextBlock Grid.Column="1" Text="{Binding Reference}"
-                                                       Style="{StaticResource StatusText}"
-                                                       FontWeight="Normal" TextWrapping="NoWrap"
-                                                       Margin="0,2,20,0" VerticalAlignment="Top" />
-                                            <TextBlock Grid.Column="2" TextWrapping="Wrap">
-                                                <!-- 舊檔的標記可能沒有存到經文：不要留一整片空白，用淡色說明。 -->
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SearchHitText}">
-                                                        <Setter Property="Text" Value="{Binding Text}" />
+                                            <!-- 章標記就寫「詩篇 91」，不必再加「整章」（一看就知道沒有節號）；
+                                                 字詞標記多寫「·『那幾個字』」，Caption 會自己決定。 -->
+                        <StackPanel Grid.Column="1" Margin="0,2,20,0" VerticalAlignment="Top">
+                            <TextBlock Text="{Binding Caption}"
+                                       Style="{StaticResource StatusText}"
+                                       FontWeight="Normal" TextWrapping="NoWrap" />
+                            <!-- 文字標記分譯本：同一節的神版、上帝版可能各標了字，列上要看得出是哪一版。 -->
+                            <TextBlock Text="{Binding VersionLabel}" FontSize="11"
+                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,1,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource StatusText}">
+                                        <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSpan}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                                            <!-- 整節與文字標記都顯示整節經文；文字標記的那幾個字在句中上色（同色系底色＋底線）。 -->
+                                            <controls:MarkSpanText Grid.Column="2" TextWrapping="Wrap"
+                                                                   Span="{Binding Span}"
+                                                                   Start="{Binding SpanStart}"
+                                                                   Level="{Binding Level}">
+                                                <controls:MarkSpanText.Style>
+                                                    <Style TargetType="controls:MarkSpanText" BasedOn="{StaticResource SearchHitText}">
+                                                        <Setter Property="Source" Value="{Binding Text}" />
                                                         <Style.Triggers>
+                                                            <!-- 舊檔的標記可能沒有存到經文：不要留一整片空白，用淡色說明。 -->
                                                             <DataTrigger Binding="{Binding ShowsMissingTextHint}" Value="True">
-                                                                <Setter Property="Text" Value="（沒有存到經文）" />
+                                                                <Setter Property="Source" Value="（沒有存到經文）" />
                                                                 <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
+                                                </controls:MarkSpanText.Style>
+                                            </controls:MarkSpanText>
                                         </Grid>
                                     </Button>
                                     <!-- 右端 ×：直接移除這個標記，不必先跳過去再用右鍵選單。 -->
@@ -1690,6 +1395,22 @@
 
                         <TextBlock Text="新約" Style="{StaticResource SectionLabel}" FontWeight="Normal" />
                         <ItemsControl ItemsSource="{Binding NewTestament}" Margin="0,12,0,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="4" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource IndexBookButton}" Content="{Binding Name}"
+                                            Tag="{Binding}" Click="OnBookClick" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- 次經獨立一組，不要混進舊約：使用者的正典導覽與上下章不變。 -->
+                        <TextBlock Text="次經" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,24,0,0" />
+                        <ItemsControl ItemsSource="{Binding Deuterocanon}" Margin="0,12,0,0">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <UniformGrid Columns="4" />

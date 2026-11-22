@@ -5,7 +5,7 @@
 ## 專案現況
 
 Windows 桌面聖經軟體（正體中文介面），.NET 10 + WPF。目前是 M1／M2 的骨架：
-七個譯本（含英文 KJV）、讀法（對照／自由）與欄數（1–4 欄）分開設定、全滑鼠卷章導覽（經卷索引／章號表）、
+九個譯本（含英文 KJV）、讀法（對照／自由）與欄數（1–4 欄）分開設定、全滑鼠卷章導覽（經卷索引／章號表）、
 多頁籤查經（自動記住每頁位置）、字級／字型／粗體調整、記住上次狀態、點節號整段選取後右鍵複製（可帶參照）、
 參照查詢與全文搜尋（同一個 Enter，可換搜尋版本）、經文可選取複製、錯誤就近、空狀態、十字架圖示、台語罕字字型 fallback。
 進度與下一步看 `docs\06-工作記錄.md`；設計理由看 `docs\01`–`04`。
@@ -45,6 +45,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\tools\screenshot.ps1 -
 - `LikeJ.Bibles.Core` **不得引用 WPF**；所有解析、查詢、排序邏輯放 Core 並用測試驗證。
 - 資料根目錄由呼叫端注入（`new BibleRepository(dataRoot)`）；解析順序：`LIKEJ_BIBLES_DATA` → 執行檔在 `bin` 底下時優先 `<bin 的上一層>\data\聖經`（專案根，與 `config\settings.json` 同一套定位） → 往上找 `data\聖經`。
 - 不建資料庫、不做索引快取；先量測再優化。
+- `data\次經` 放正典以外的書卷（目前有以諾一書、禧年書，各中英兩個版本），格式與 `data\聖經` 相同，
+  但 `BibleRepository.Versions`（七個正典譯本）與 `BibleBooks.All`（66 卷）都不含它，
+  App 目前讀不到；規格、來源與授權見 `docs\07-次經資料規格.md`。
 - 經文資料留在專案根：`data\聖經\<版本>` 是執行資料、`data\聖經\json`（60 MB）是重建來源，兩者都不進 `bin`。
   把 `bin` 搬到別台時要一起帶 `data\聖經`（或設 `LIKEJ_BIBLES_DATA`）。
 

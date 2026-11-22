@@ -22,6 +22,12 @@ public sealed record TabSettings(
 
     /// <summary>每一欄的譯本代碼，順序與 References 相同。</summary>
     public IReadOnlyList<string>? Versions { get; init; }
+
+    /// <summary>
+    /// 每一欄最上面那一節的節號（0＝沒有記錄）。頁籤切回來時直接捲到那一節，
+    /// 不必存像素位置：字級、視窗大小改了也照樣對得上。
+    /// </summary>
+    public IReadOnlyList<int>? Verses { get; init; }
 }
 
 /// <summary>
@@ -71,8 +77,26 @@ public sealed record AppSettings
 
     public bool? Maximized { get; init; }
 
-    /// <summary>經文標記：參照（例「創世記 1:3」）對應層級 1–5。</summary>
+    /// <summary>經文標記：參照（例「創世記 1:3」）對應分類 1–20。</summary>
     public IReadOnlyList<MarkEntry>? Marks { get; init; }
+
+    /// <summary>字詞標記：某一節的某幾個字，分譯本；與整節標記各自獨立。</summary>
+    public IReadOnlyList<MarkSpanEntry>? MarkSpans { get; init; }
+
+    /// <summary>20 類標記的自訂名稱，索引 0 對應分類 1；空白用「分類 N」。</summary>
+    public IReadOnlyList<string>? MarkCategoryNames { get; init; }
+
+    /// <summary>標記清單的篩選勾選狀態（20 個，索引 0 對應分類 1）；全 false＝全部顯示。</summary>
+    public IReadOnlyList<bool>? MarkCategoryVisible { get; init; }
+
+    /// <summary>標記清單要不要顯示整章標記（null＝要，相容沒有這個欄位的舊檔）。</summary>
+    public bool? MarkShowChapters { get; init; }
+
+    /// <summary>標記清單要不要顯示整節標記。</summary>
+    public bool? MarkShowVerses { get; init; }
+
+    /// <summary>標記清單要不要顯示文字（一節裡的幾個字）標記。</summary>
+    public bool? MarkShowSpans { get; init; }
 
     /// <summary>最近查詢的字串，最新的在前；重複的只留一筆，最多 20 筆。</summary>
     public IReadOnlyList<string>? RecentQueries { get; init; }
@@ -158,7 +182,8 @@ public static class SettingsFile
             {
                 var previous = File.ReadAllText(file, Encoding.UTF8);
 
-                if (HasMarks(previous) && !HasMarks(json))
+                if ((HasMarks(previous) || HasMarkSpans(previous)) &&
+                    !HasMarks(json) && !HasMarkSpans(json))
                     File.WriteAllText(file + ".bak", previous, new UTF8Encoding(false));
             }
 
@@ -171,12 +196,18 @@ public static class SettingsFile
     }
 
     /// <summary>粗略判斷 JSON 裡的 <c>Marks</c> 是不是還有內容（陣列不是空的）。</summary>
-    private static bool HasMarks(string json)
+    private static bool HasMarks(string json) => HasArrayContent(json, "Marks");
+
+    /// <summary>字詞標記也是使用者手動做的，弄丟一樣救不回來。</summary>
+    private static bool HasMarkSpans(string json) => HasArrayContent(json, "MarkSpans");
+
+    private static bool HasArrayContent(string json, string name)
     {
-        var start = json.IndexOf("\"Marks\":[", StringComparison.Ordinal);
+        var token = $"\"{name}\":[";
+        var start = json.IndexOf(token, StringComparison.Ordinal);
         if (start < 0) return false;
 
-        for (var index = start + "\"Marks\":[".Length; index < json.Length; index++)
+        for (var index = start + token.Length; index < json.Length; index++)
         {
             if (char.IsWhiteSpace(json[index]) || json[index] == '[') continue;
             return json[index] != ']';
