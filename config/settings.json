@@ -43,9 +43,7 @@
       "Versions": [
         "rcuv"
       ],
-      "Verses": [
-        1
-      ]
+      "Verses": null
     },
     {
       "Reference": "約翰福音 13",
@@ -62,9 +60,7 @@
         "rcuv1",
         "recover"
       ],
-      "Verses": [
-        1
-      ]
+      "Verses": null
     }
   ],
   "ActiveTab": 0,

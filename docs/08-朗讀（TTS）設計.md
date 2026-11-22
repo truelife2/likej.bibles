@@ -1,0 +1,147 @@
+# 朗讀（TTS）設計
+
+用 Windows 內建的語音引擎把經文念出來。目標是「打開就能聽」，不連網路、不必另外安裝引擎，
+而且整個程式資料夾複製到別台電腦仍然可用。
+
+## 已定案
+
+| 項目 | 選擇 | 理由 |
+|---|---|---|
+| 引擎 | `System.Speech`（SAPI 5） | Windows 內建、離線、單檔發佈沒有額外資料檔；語音清單跟著各台電腦的 Windows 走 |
+| 套件 | `System.Speech` 10.0.15（App 專案） | 與 `net10.0-windows` 同版本線；只放 App，Core 不碰語音 |
+| 朗讀範圍 | 一次一章，逐節念 | 一節念完才排下一節，暫停／跳節／高亮都能對到「現在這一節」 |
+| 預設語音 | 優先 `zh-TW`，沒有才用第一個可用語音 | 正體中文介面；英文譯本由使用者在設定裡換英文語音 |
+| 接續 | 章末自動接下一章（可關） | 長篇閱讀不用一直按；跨卷照 `BibleBooks.Next` 的規則，次經不跨作品 |
+| 設定存放 | `config\settings.json` 的扁平欄位 | 與其他閱讀偏好同一套存檔、同一套搬移方式 |
+
+已排除：
+
+- **Microsoft Speech Platform／Azure Speech**：要另外安裝或連網，違反「複製就能用」。
+- **Windows.Media.SpeechSynthesis（WinRT）**：要 Windows App SDK 或額外投影，WPF 單檔發佈較麻煩。
+- **把語音檔打包進程式**：體積大、授權複雜，而且各機 Windows 本來就有語音。
+
+## 目錄規劃
+
+語音是「功能」，不是核心規則；所以文字處理放 Core（可測試），引擎與 UI 放 App 的一個資料夾：
+
+```
+src\LikeJ.Bibles.Core\
+    SpokenText.cs                 把經文整理成朗讀句子（純函式，xUnit 驗證）
+src\LikeJ.Bibles.App\Speech\
+    BibleSpeaker.cs               包 SpeechSynthesizer：語音清單、念、暫停、停止、完成事件
+    SpeechPreferences.cs          語音、語速、音量、接續、唸節號、唸章號（可綁定、可存檔）
+    SpeechViewModel.cs            朗讀佇列與狀態機；對外只露出播放／暫停／跳節與狀態文字
+    SpeechSettingsWindow.xaml     朗讀設定對話框（語音、語速、音量、三個開關、試聽）
+tests\LikeJ.Bibles.Tests\
+    SpokenTextTests.cs            數字念法、造字區清除、章節開頭文案
+tests\tools\
+    portable.ps1                  產生「整個資料夾複製就能用」的可攜版
+docs\08-朗讀（TTS）設計.md        本文件
+```
+
+App 內的界線：
+
+- `BibleSpeaker` 只管 SAPI，不知道聖經、不知道章節。
+- `SpeechViewModel` 管「念哪一章、第幾節、下一步去哪裡」，透過 `ISpeechContext` 跟閱讀畫面要資料、
+  請畫面換章與高亮；它不直接碰 `MainViewModel` 的欄位。
+- `MainViewModel` 只做三件事：建立 `ReadAloud`、把目前位置與載入章節的能力接給它、
+  在換章／換譯本時停止朗讀（避免念到舊內容）。
+
+## 資料流
+
+```
+MainViewModel（目前卷章、第一欄譯本）
+        │  ISpeechContext：LoadChapter / ShowFromSpeech / HighlightSpokenVerse
+        ▼
+SpeechViewModel ── SpokenText.Clean/ChapterHeading/VerseHeading ──► BibleSpeaker
+        │                                                        （SpeechSynthesizer.SpeakAsync）
+        │ VerseChanged(節號)
+        ▼
+MainViewModel.ApplySpeechHighlight ──► VerseCell/VerseLine.IsReadAloud ──► XAML 底色與節號
+MainWindow.ScrollToVerse            ──► 把目前念到的那一節捲進視野
+```
+
+`SpeechSynthesizer` 的完成事件在背景執行緒；`SpeechViewModel` 一律用 `Dispatcher.BeginInvoke` 回 UI。
+每次發聲都遞增一個 generation，手動跳節／停止會讓舊的完成回呼失效，不會多跳一節。
+
+## 朗讀文字規則
+
+1. **一章一串**：使用第一欄目前的譯本讀整章。換譯本再按播放就用新譯本。
+2. **章開頭**（可關）：「創世記，第一章。」章號用中文數字，SAPI 的華語語音念阿拉伯數字容易斷錯。
+3. **節號**（可關）：單節「第三節。」；範圍節（台語版 `5-15`）念「第五到十五節。」，整段只念一次。
+4. **標題節跳過**：詩篇等第 0 節是標題，不算經文，不排進朗讀。
+5. **造字區清除**：`U+E000–U+F8FF` 是台語罕字的造字區碼位，語音引擎念不出來，直接去掉；
+   換行直接移除（中文換行不是斷詞），其他連續空白（含全形空白）摺成一個半角空格。
+6. **讀音以 Windows 語音為準**：台語譯本沒有台語語音，用華語語音硬念一定不準；
+   英文 KJV 請在設定裡換 `Microsoft Zira Desktop` 之類的英文語音（設定視窗會提示）。
+
+## 狀態機
+
+```
+Idle ──播放──► Speaking ──暫停──► Paused
+  ▲               │  │             │
+  │               │  └──繼續───────┘
+  │               │
+  └──停止／章末（未開接續）──┘
+```
+
+- `Speaking` 時按「播放」＝暫停；`Paused` 時按＝繼續。
+- 上一節／下一節：先取消目前發聲，再移動；章首往前＝上一章最後一節，章末往後＝下一章第一節。
+- 自動接續：最後一節念完才換章；換章時先請畫面載入新章、捲到第一節，再發聲。
+- 使用者自己換卷、換章、換譯本（任何 `Reload`）都會停止朗讀；自動接續走 `_speechNavigating` 旗標，
+  不會被自己的換章誤停。
+
+## 設定欄位（`config\settings.json`）
+
+| 欄位 | 型別 | 預設 | 說明 |
+|---|---|---|---|
+| `SpeechVoice` | string? | null | 語音名稱（SAPI 的 `VoiceInfo.Name`）；別台電腦沒有這個語音時自動退回中文語音 |
+| `SpeechRate` | int? | 0 | 語速 −10（最慢）～10（最快） |
+| `SpeechVolume` | int? | 100 | 音量 0–100 |
+| `SpeechAutoAdvance` | bool? | true | 章末自動接下一章 |
+| `SpeechReadVerseNumbers` | bool? | true | 念節號 |
+| `SpeechReadChapterHeading` | bool? | true | 念書名與章號 |
+
+舊版設定檔沒有這些欄位時用預設值，不需要升級程式。
+
+## 介面
+
+- 頂列「查詢」「標記」旁多一顆安靜的「朗讀」：點一下展開朗讀列（再點收起；收起不停止發聲）。
+- 朗讀列放在顯示設定列上方、預設 `Collapsed`，所以平常不佔經文高度。
+  內容由左而右：播放／暫停、停止、上一節、下一節、目前位置、朗讀設定、收起。
+- 正在念的那一節：淡暖底＋節號轉磚紅。不加左框線、不加列高，避免整頁跳動。
+- 朗讀設定是一個獨立小視窗（`ShowDialog`，Owner 主視窗）：
+  語音下拉、語速、音量、三個開關、試聽、關閉。沒有安裝任何語音時顯示說明，不讓程式開不起來。
+- 鍵盤：焦點不在文字框／經文時，空白鍵切換播放／暫停。
+
+## 可攜性
+
+朗讀沒有額外資料檔，`System.Speech.dll` 會併進單一 exe。可攜版目錄：
+
+```
+portable\LikeJ.Bibles\
+    LikeJ.Bibles.exe        單一執行檔（self-contained，免安裝 .NET）
+    data\聖經\<版本>\*.txt   九個譯本（不含 60 MB 的 json 重建來源）
+    data\次經\*.txt
+    config\                 第一次關閉程式後產生 settings.json
+```
+
+`BibleRepository.ResolveDataRoot` 會從 exe 所在資料夾往上找 `data\聖經`；
+`SettingsFile` 在沒有 `bin` 層級時把設定放在 exe 旁的 `config\`，所以整個資料夾複製到別台就能跑。
+語音本身是 Windows 元件，複製不過去；到別台若沒有中文語音，朗讀設定會說明要去哪裡安裝。
+
+## 驗證
+
+- `SpokenTextTests`：`Number` 的邊界（10、11、20、101、110、1001、1010）、造字區與空白清理、
+  章節開頭文案、範圍節。
+- `LIKEJ_BIBLES_SPEECH=1` 開程式就展開朗讀列，供 `screenshot.ps1` 截圖比對；
+  `=play` 額外從章首開始朗讀（截圖模式會出聲），用來驗證高亮與換節。
+- 實機：`publish.ps1` 後從 `bin\LikeJ.Bibles.exe` 以 `Microsoft Hanhan Desktop` 念創世記，
+  確認暫停／繼續／跳節／自動接續；再跑 `portable.ps1`，把 `portable\LikeJ.Bibles` 複製到別的位置啟動。
+- `LIKEJ_BIBLES_SPEECH_VOICE`、`LIKEJ_BIBLES_SPEECH_RATE` 可在驗收時覆寫，不動使用者的設定檔。
+
+## 已知限制
+
+- 台語譯本的讀音不準（沒有台語語音）；英文譯本要用英文語音。
+- 逐節發聲，經文很長時每節之間會有極短的換氣停頓；這是刻意的，方便跳節與高亮。
+- 語音引擎的取樣率與音質由 Windows 與語音套件決定，程式不處理音訊後製。

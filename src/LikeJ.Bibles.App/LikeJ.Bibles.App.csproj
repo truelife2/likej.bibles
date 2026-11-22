@@ -24,4 +24,9 @@
     <Resource Include="Assets\AppIcon.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 朗讀：Windows 內建的 SAPI 語音。單檔發佈會把 dll 併進 exe，不必另外帶檔案。 -->
+    <PackageReference Include="System.Speech" Version="10.0.15" />
+  </ItemGroup>
+
 </Project>

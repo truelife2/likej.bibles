@@ -103,6 +103,24 @@ public sealed record AppSettings
 
     /// <summary>上次查詢用的譯本代碼（例：rcuv）；換了會記住，不必每次重選。</summary>
     public string? SearchVersion { get; init; }
+
+    /// <summary>朗讀用的語音名稱（SAPI VoiceInfo.Name）；別台電腦沒有就自動退回中文語音。</summary>
+    public string? SpeechVoice { get; init; }
+
+    /// <summary>朗讀語速 −10～10，0 是正常。</summary>
+    public int? SpeechRate { get; init; }
+
+    /// <summary>朗讀音量 0–100。</summary>
+    public int? SpeechVolume { get; init; }
+
+    /// <summary>章末要不要自動接下一章。</summary>
+    public bool? SpeechAutoAdvance { get; init; }
+
+    /// <summary>每一節前面要不要念節號。</summary>
+    public bool? SpeechReadVerseNumbers { get; init; }
+
+    /// <summary>每一章前面要不要念書名與章號。</summary>
+    public bool? SpeechReadChapterHeading { get; init; }
 }
 
 /// <summary>一段被標記的經文；<see cref="Reference"/> 是「書名 章:節」。</summary>

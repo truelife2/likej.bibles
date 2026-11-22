@@ -76,6 +76,10 @@
                                                          有標記的節不鋪底，只留列底磚紅線，讓分類顏色原樣透出來。 -->
                                                     <Setter Property="Background" Value="{StaticResource SelectionNeutralBrush}" />
                                                 </MultiDataTrigger>
+                                                <!-- 朗讀中的那一節：很淡的暖色底，不改變列高，也不搶走選取的灰底。 -->
+                                                <DataTrigger Binding="{Binding IsReadAloud}" Value="True">
+                                                    <Setter Property="Background" Value="{StaticResource SelectionTintSoftBrush}" />
+                                                </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </DockPanel.Style>
@@ -91,6 +95,9 @@
                                                              壓深一階的磚紅才在米色底上過得了對比（見 SelectionLabelColor）。 -->
                                                         <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                             <Setter Property="Foreground" Value="{StaticResource SelectionLabelBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsReadAloud}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -188,6 +195,9 @@
                                     <!-- 同對照模式：沒標記才鋪中性灰，有標記只靠底線。 -->
                                     <Setter Property="Background" Value="{StaticResource SelectionNeutralBrush}" />
                                 </MultiDataTrigger>
+                                <DataTrigger Binding="{Binding IsReadAloud}" Value="True">
+                                    <Setter Property="Background" Value="{StaticResource SelectionTintSoftBrush}" />
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </DockPanel.Style>
@@ -200,6 +210,9 @@
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                             <Setter Property="Foreground" Value="{StaticResource SelectionLabelBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsReadAloud}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -370,6 +383,14 @@
             <!-- 查詢與標記都是「一顆按鈕開面板」：頂列不再擺輸入框，整體少一行的寬度。 -->
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="20,0,0,0">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <!-- 朗讀：跟查詢、標記同一行，不另外佔一列；展開的朗讀列在下方設定列的位置。 -->
+                    <Button x:Name="SpeechPanelButton" Style="{StaticResource QuietButton}"
+                            Margin="0,0,16,0" VerticalAlignment="Center"
+                            Content="{Binding ReadAloud.ButtonText}"
+                            Click="OnSpeechPanelClick"
+                            IsEnabled="{Binding ReadAloud.IsAvailable}"
+                            AutomationProperties.Name="朗讀"
+                            ToolTip="{Binding ReadAloud.ButtonTip}" />
                     <Button x:Name="QueryPanelButton" Style="{StaticResource QuietButton}"
                             VerticalAlignment="Center"
                             Content="{Binding QueryButtonText}"
@@ -418,6 +439,48 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
+
+            <!-- 朗讀列：預設收起，展開才佔高度；收起不停止發聲，可以一邊聽一邊讀。
+                 放在顯示設定列上方，寬度不夠時使用者仍看得到經文。 -->
+            <Border Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,8"
+                    Visibility="{Binding ReadAloud.IsBarOpen, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="{Binding ReadAloud.PlayPauseText}" Style="{StaticResource ModeToggleButton}"
+                            MinWidth="56" Click="OnSpeechPlayPauseClick"
+                            IsEnabled="{Binding ReadAloud.IsAvailable}"
+                            AutomationProperties.Name="播放或暫停朗讀" />
+                    <Button Content="停止" Style="{StaticResource QuietButton}" Margin="6,0,0,0"
+                            Click="OnSpeechStopClick" IsEnabled="{Binding ReadAloud.IsActive}"
+                            AutomationProperties.Name="停止朗讀" />
+                    <Button Content="上一節" Style="{StaticResource QuietButton}" Margin="14,0,0,0"
+                            Click="OnSpeechPreviousClick" IsEnabled="{Binding ReadAloud.IsActive}"
+                            AutomationProperties.Name="朗讀上一節" />
+                    <Button Content="下一節" Style="{StaticResource QuietButton}" Margin="4,0,0,0"
+                            Click="OnSpeechNextClick" IsEnabled="{Binding ReadAloud.IsActive}"
+                            AutomationProperties.Name="朗讀下一節" />
+                    <TextBlock Text="{Binding ReadAloud.StatusText}" Style="{StaticResource StatusText}"
+                               VerticalAlignment="Center" Margin="16,0,0,0" />
+                    <TextBlock Text="{Binding ReadAloud.HintText}" Foreground="{StaticResource MutedInkBrush}"
+                               FontFamily="{StaticResource UiFont}" FontSize="12"
+                               VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ReadAloud.HintText}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button Content="朗讀設定" Style="{StaticResource QuietButton}" Margin="16,0,0,0"
+                            Click="OnSpeechSettingsClick"
+                            AutomationProperties.Name="朗讀設定" ToolTip="選擇語音、語速、音量與朗讀方式" />
+                    <Button Content="×" Style="{StaticResource TabCloseButton}" Margin="6,0,0,0"
+                            Click="OnSpeechCloseClick"
+                            AutomationProperties.Name="收起朗讀列" ToolTip="收起朗讀列（不停止發聲）" />
+                </StackPanel>
+            </Border>
 
             <!-- 書名與章號搬到閱讀區每一欄自己的卷章列（見下方 LeftVersionPicker 之後），
                  這樣單欄／對照／自由三種模式的卷章位置完全一樣，切換時不跳。 -->

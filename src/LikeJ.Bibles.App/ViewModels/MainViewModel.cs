@@ -4,6 +4,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using LikeJ.Bibles.Core;
+using LikeJ.Bibles.App.Speech;
 
 namespace LikeJ.Bibles.App.ViewModels;
 
@@ -27,6 +28,7 @@ public sealed record ChapterEntry(int Number, bool IsCurrent, int MarkLevel = 0)
 public sealed class VerseLine : INotifyPropertyChanged
 {
     private bool _isSelected;
+    private bool _isReadAloud;
     private int _markLevel;
     private IReadOnlyList<VerseSpan> _highlights = [];
 
@@ -59,6 +61,19 @@ public sealed class VerseLine : INotifyPropertyChanged
 
             _isSelected = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+        }
+    }
+
+    /// <summary>朗讀目前念到的這一節（只標第一欄），畫面上是淡暖底。</summary>
+    public bool IsReadAloud
+    {
+        get => _isReadAloud;
+        set
+        {
+            if (_isReadAloud == value) return;
+
+            _isReadAloud = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsReadAloud)));
         }
     }
 
@@ -100,6 +115,7 @@ public sealed class VerseLine : INotifyPropertyChanged
 public sealed class VerseCell : INotifyPropertyChanged
 {
     private bool _isSelected;
+    private bool _isReadAloud;
     private int _markLevel;
     private IReadOnlyList<VerseSpan> _highlights = [];
 
@@ -132,6 +148,18 @@ public sealed class VerseCell : INotifyPropertyChanged
             if (_isSelected == value) return;
             _isSelected = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+        }
+    }
+
+    /// <summary>朗讀目前念到的這一節（只標第一欄），畫面上是淡暖底。</summary>
+    public bool IsReadAloud
+    {
+        get => _isReadAloud;
+        set
+        {
+            if (_isReadAloud == value) return;
+            _isReadAloud = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsReadAloud)));
         }
     }
 
@@ -629,12 +657,15 @@ public sealed class ReadingTab : INotifyPropertyChanged
 /// 讀經主畫面的狀態：兩個可切換的譯本、目前卷章、滑鼠導覽用的書卷索引。
 /// 所有「下一步讀哪裡」的規則都走 BibleBooks.Next/Previous，畫面只負責按。
 /// </summary>
-public sealed class MainViewModel : INotifyPropertyChanged
+public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
 {
     private const string DefaultReference = "創1:1-5";
 
     private readonly BibleRepository? _repository;
     private readonly string? _dataRoot;
+
+    /// <summary>朗讀自動換章時先改好位置再 Reload，避免被當成使用者導覽而停掉朗讀。</summary>
+    private bool _speechNavigating;
 
     private string _lookupText;
     private BibleVersion _leftVersion = DefaultVersion("ttvhl2021");
@@ -834,6 +865,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
         // 標頭欄位先建好，LoadReference 之後才有經文可排。
         RebuildColumns();
 
+        // 朗讀：語音、語速、音量與三個選項都跟其他設定一起存在 settings.json。
+        // LIKEJ_BIBLES_SPEECH_VOICE／SPEECH_RATE 可覆寫，方便在別台機器或截圖時指定。
+        var speechVoice = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_VOICE");
+        if (string.IsNullOrWhiteSpace(speechVoice)) speechVoice = settings.SpeechVoice;
+        var speechRate = int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH_RATE"), out var rateOverride)
+            ? rateOverride
+            : settings.SpeechRate ?? 0;
+        ReadAloud = new SpeechViewModel(this, new SpeechPreferences
+        {
+            VoiceName = speechVoice,
+            Rate = speechRate,
+            Volume = settings.SpeechVolume ?? 100,
+            AutoAdvance = settings.SpeechAutoAdvance ?? true,
+            ReadVerseNumbers = settings.SpeechReadVerseNumbers ?? true,
+            ReadChapterHeading = settings.SpeechReadChapterHeading ?? true,
+        });
+
         LoadReference(startReference);
 
         // 驗收用：LIKEJ_BIBLES_SEARCH=關鍵字，開場直接顯示搜尋結果。
@@ -845,6 +893,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>朗讀（TTS）：佇列、目前節與語音設定都在這裡，UI 直接綁它。</summary>
+    public SpeechViewModel ReadAloud { get; }
 
     // ── 查詢框 ───────────────────────────────────────────────
 
@@ -1189,6 +1240,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         MarkShowSpans = _showSpanMarks,
         RecentQueries = _recentQueries.ToList(),
         SearchVersion = _searchVersion.Code,
+        SpeechVoice = ReadAloud.Preferences.VoiceName,
+        SpeechRate = ReadAloud.Preferences.Rate,
+        SpeechVolume = ReadAloud.Preferences.Volume,
+        SpeechAutoAdvance = ReadAloud.Preferences.AutoAdvance,
+        SpeechReadVerseNumbers = ReadAloud.Preferences.ReadVerseNumbers,
+        SpeechReadChapterHeading = ReadAloud.Preferences.ReadChapterHeading,
     };
 
     // ── 經文標記（20 類） ────────────────────────────────────
@@ -2880,6 +2937,88 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>自由對照：把某一欄捲到某一節（帶入標記後用，不動其他欄）。</summary>
     public event EventHandler<(int Column, int Verse)>? ColumnVerseLocate;
 
+    // ── 朗讀（TTS） ───────────────────────────────────────────
+
+    /// <summary>按「播放」時的起點：有整節選取就從第一欄選取的第一節開始，否則從章首。</summary>
+    public int SpeechStartVerse =>
+        _selectedVerses.TryGetValue(0, out var selected) && selected.Count > 0 ? selected.Min : 0;
+
+    BibleRepository? ISpeechContext.Repository => _repository;
+
+    BibleBook? ISpeechContext.CurrentBook => _book;
+
+    int ISpeechContext.CurrentChapter => _chapter;
+
+    string ISpeechContext.SpeechVersionCode =>
+        _columns.Count > 0 ? _columns[0].Version.Code : _leftVersion.Code;
+
+    int ISpeechContext.PreferredStartVerse => SpeechStartVerse;
+
+    void ISpeechContext.ShowFromSpeech(BibleBook book, int chapter, int verse)
+    {
+        // 同一章只捲動，不重讀；換章才真的換位置（自動接續時先改位置再 Reload，避免被誤停）。
+        if (_book == book && _chapter == chapter)
+        {
+            VerseLocate?.Invoke(this, verse);
+            return;
+        }
+
+        _speechNavigating = true;
+        try
+        {
+            _book = book;
+            _chapter = chapter;
+            _fromVerse = null;
+            _toVerse = null;
+            Reload();
+        }
+        finally
+        {
+            _speechNavigating = false;
+        }
+
+        VerseLocate?.Invoke(this, verse);
+    }
+
+    void ISpeechContext.HighlightSpokenVerse(int verse) => ApplySpeechHighlight(verse);
+
+    /// <summary>
+    /// 把朗讀中的那一節標起來：只標第一欄，範圍節（例如 5–15）整段都算。
+    /// 換章重建列之後要重貼一次，所以每次先把所有列清掉再標。
+    /// </summary>
+    private void ApplySpeechHighlight(int verse)
+    {
+        foreach (var cell in Rows.SelectMany(row => row.Cells))
+            cell.IsReadAloud = verse > 0 && cell.Column == 0 && CoversVerse(cell.Label, verse);
+
+        foreach (var column in _columns)
+        foreach (var line in column.Lines)
+            line.IsReadAloud = verse > 0 && line.Column == 0 && CoversVerse(line.Label, verse);
+    }
+
+    /// <summary>節號字串（「3」或「5–15」）是否含這一節。</summary>
+    private static bool CoversVerse(string label, int verse)
+    {
+        if (string.IsNullOrEmpty(label) || verse <= 0) return false;
+
+        var digits = 0;
+        while (digits < label.Length && char.IsDigit(label[digits])) digits++;
+        if (digits == 0 || !int.TryParse(label[..digits], out var start)) return false;
+
+        var end = start;
+        var rest = label[digits..];
+        var second = 0;
+        while (second < rest.Length && !char.IsDigit(rest[second])) second++;
+        if (second < rest.Length)
+        {
+            var finish = second;
+            while (finish < rest.Length && char.IsDigit(rest[finish])) finish++;
+            if (int.TryParse(rest[second..finish], out var parsed)) end = parsed;
+        }
+
+        return verse >= start && verse <= end;
+    }
+
     /// <summary>解析使用者輸入並重新載入；失敗時保留目前畫面，只換錯誤訊息。</summary>
     public void LoadReference(string? input)
     {
@@ -3088,6 +3227,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         // 標記是持久的，換頁、換譯本、換模式都要重新貼回新物件。
         ApplyMarks();
 
+        // 朗讀中的那一節也要重新貼到新列上（自動換章時位置已先更新）。
+        ApplySpeechHighlight(ReadAloud.CurrentVerse);
+
         ContentReset?.Invoke(this, keepPosition);
     }
 
@@ -3207,6 +3349,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void Reload()
     {
+        // 使用者自己換卷／換章時朗讀跟著停；自動接續下一章由控制器先改位置再進來，不會誤停。
+        if (ReadAloud is { IsActive: true } && !_speechNavigating) ReadAloud.Stop();
+
         if (_book is null) return;
 
         if (_repository is null)

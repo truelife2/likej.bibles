@@ -1,7 +1,7 @@
 ﻿# Captures the published WPF window to a PNG so a design review can look at the real UI.
 # The app renders itself into the file (LIKEJ_BIBLES_SCREENSHOT); no screen scraping,
 # so it works even when the GPU/DWM refuses PrintWindow.
-# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File tests\tools\screenshot.ps1 [-Tag name] [-Width 1000] [-Height 620] [-Reference "Rev6:9"] [-RightReference "Ps23"] [-Index books|chapters] [-Mode compare|free|single] [-Left code] [-Right code] [-Search word] [-CloseSearch] [-Columns 2|3|4] [-Third code] [-Fourth code] [-MarkPanel] [-HideLevels "3,5"] [-Select "5,6"] [-Settings file]
+# Usage: powershell -NoProfile -ExecutionPolicy Bypass -File tests\tools\screenshot.ps1 [-Tag name] [-Width 1000] [-Height 620] [-Reference "Rev6:9"] [-RightReference "Ps23"] [-Index books|chapters] [-Mode compare|free|single] [-Left code] [-Right code] [-Search word] [-CloseSearch] [-Columns 2|3|4] [-Third code] [-Fourth code] [-MarkPanel] [-HideLevels "3,5"] [-Select "5,6"] [-Speech] [-Settings file]
 # ASCII only (Windows PowerShell 5.1 parses .ps1 as ANSI).
 param(
     [string]$Tag = 'app',
@@ -19,6 +19,7 @@ param(
     [string]$Fourth = '',
     [switch]$CloseSearch,
     [switch]$MarkPanel,
+    [switch]$Speech,
     [string]$HideLevels = '',
     [string]$Select = '',
     [string]$Settings = ''
@@ -53,6 +54,8 @@ if ($CloseSearch) { $env:LIKEJ_BIBLES_CLOSE_SEARCH = '1' }
 if ($Select -ne '') { $env:LIKEJ_BIBLES_SELECT = $Select }
 # Open the mark panel before capturing; HideLevels unchecks those levels first.
 if ($MarkPanel) { $env:LIKEJ_BIBLES_MARK_PANEL = '1' }
+# Expand the read-aloud bar before capturing (does not start speaking).
+if ($Speech) { $env:LIKEJ_BIBLES_SPEECH = '1' }
 if ($HideLevels -ne '') { $env:LIKEJ_BIBLES_HIDE_LEVELS = $HideLevels }
 # Always start from an empty settings file so a review image does not depend on
 # whatever tabs the last session left behind (screenshot mode never writes settings).

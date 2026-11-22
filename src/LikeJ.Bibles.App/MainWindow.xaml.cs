@@ -4,10 +4,12 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LikeJ.Bibles.App.Controls;
+using LikeJ.Bibles.App.Speech;
 using LikeJ.Bibles.App.ViewModels;
 using LikeJ.Bibles.Core;
 
@@ -93,6 +95,15 @@ public partial class MainWindow : Window
             for (var level = 1; level <= MainViewModel.MarkCategoryCount; level++)
                 _viewModel.SetMarkLevelVisible(level - 1, !hidden.Contains(level));
         }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_SPEECH=1 一開就展開朗讀列（不自動發聲）；
+        // =play 額外從章首開始朗讀，用來驗證高亮與換節（截圖模式會真的出聲）。
+        var speechMode = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SPEECH");
+        if (speechMode is "1" or "play") _viewModel.ReadAloud.OpenBar();
+        if (speechMode == "play")
+            Dispatcher.BeginInvoke(
+                new Action(() => _viewModel.ReadAloud.Start(0)),
+                DispatcherPriority.Loaded);
 
         // 設計審核截圖用：LIKEJ_BIBLES_SELECT=5,6 一開就把第 1 欄這幾節選取起來，
         // 方便比對「選取底色」這種只有選取時才看得到的樣式。
@@ -214,6 +225,29 @@ public partial class MainWindow : Window
                 ReferenceBox.SelectAll();
             }),
             DispatcherPriority.Input);
+
+    // ── 朗讀（TTS） ───────────────────────────────────────────
+
+    private void OnSpeechPanelClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.ToggleBar();
+
+    private void OnSpeechCloseClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.CloseBar();
+
+    private void OnSpeechPlayPauseClick(object sender, RoutedEventArgs e) =>
+        _viewModel.ReadAloud.TogglePlay(_viewModel.SpeechStartVerse);
+
+    private void OnSpeechStopClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.Stop();
+
+    private void OnSpeechPreviousClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.PreviousVerse();
+
+    private void OnSpeechNextClick(object sender, RoutedEventArgs e) => _viewModel.ReadAloud.NextVerse();
+
+    /// <summary>朗讀設定是模態小視窗：改完按關閉，設定立刻存回 settings.json。</summary>
+    private void OnSpeechSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var window = new SpeechSettingsWindow(_viewModel.ReadAloud) { Owner = this };
+        window.ShowDialog();
+        SaveSettings();
+    }
 
     /// <summary>點最近查詢：把字放回輸入框並立刻再查一次（不會累積重複紀錄）。</summary>
     private void OnRecentQueryClick(object sender, RoutedEventArgs e)
@@ -1598,6 +1632,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        // 空白鍵：播放／暫停。焦點在輸入框、經文或按鈕上時交給控制項自己處理。
+        if (e.Key == Key.Space
+            && Keyboard.FocusedElement is not (TextBoxBase or RichTextBox or ComboBox or ButtonBase)
+            && !_viewModel.IsSearchOpen
+            && !_viewModel.IsIndexOpen
+            && !_viewModel.IsMarkPanelOpen)
+        {
+            _viewModel.ReadAloud.TogglePlay(_viewModel.SpeechStartVerse);
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key != Key.Escape) return;
 
         // Esc 的順序：先取消整節選取，再關搜尋、再關索引。
@@ -1658,6 +1704,7 @@ public partial class MainWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         if (!_isScreenshot) SaveSettings();
+        _viewModel.ReadAloud.Dispose();
         base.OnClosing(e);
     }
 
