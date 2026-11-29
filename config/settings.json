@@ -1,19 +1,19 @@
 {
-  "Reference": "以諾一書 1",
-  "LeftVersion": "enoch_zh",
-  "RightVersion": "cunp1",
-  "IsComparing": false,
-  "Mode": "free",
-  "RightReference": "約翰福音 13",
-  "FontSize": 25,
-  "FontFamily": "serif",
+  "Reference": "但以理書 10",
+  "LeftVersion": "rcuv1",
+  "RightVersion": "tcv2019",
+  "IsComparing": true,
+  "Mode": "compare",
+  "RightReference": "但以理書 10",
+  "FontSize": 27,
+  "FontFamily": "hei",
   "Bold": false,
-  "Width": 1344,
+  "Width": 1121,
   "Tabs": [
     {
       "Reference": "詩篇 91",
-      "LeftVersion": "rcuv",
-      "RightVersion": "rcuv",
+      "LeftVersion": "rcuv1",
+      "RightVersion": "rcuv1",
       "Mode": "free",
       "RightReference": "詩篇 23",
       "ColumnCount": 2,
@@ -22,8 +22,8 @@
         "詩篇 23"
       ],
       "Versions": [
-        "rcuv",
-        "rcuv"
+        "rcuv1",
+        "rcuv1"
       ],
       "Verses": null
     },
@@ -43,31 +43,64 @@
       "Verses": null
     },
     {
-      "Reference": "以諾一書 1",
-      "LeftVersion": "enoch_zh",
-      "RightVersion": "cunp1",
-      "Mode": "free",
-      "RightReference": "約翰福音 13",
-      "ColumnCount": 2,
+      "Reference": "但以理書 10",
+      "LeftVersion": "rcuv1",
+      "RightVersion": "tcv2019",
+      "Mode": "compare",
+      "RightReference": null,
+      "ColumnCount": 1,
       "References": [
-        "以諾一書 1",
-        "約翰福音 13"
+        "但以理書 10"
       ],
       "Versions": [
-        "enoch_zh",
-        "cunp1"
+        "rcuv1"
       ],
       "Verses": [
-        1,
+        1
+      ]
+    },
+    {
+      "Reference": "以西結書 38",
+      "LeftVersion": "rcuv1",
+      "RightVersion": "tcv2019",
+      "Mode": "free",
+      "RightReference": null,
+      "ColumnCount": 1,
+      "References": [
+        "以西結書 38"
+      ],
+      "Versions": [
+        "rcuv1"
+      ],
+      "Verses": null
+    },
+    {
+      "Reference": "以賽亞書 45",
+      "LeftVersion": "rcuv1",
+      "RightVersion": "rcuv1",
+      "Mode": "free",
+      "RightReference": null,
+      "ColumnCount": 1,
+      "References": [
+        "以賽亞書 45"
+      ],
+      "Versions": [
+        "rcuv1"
+      ],
+      "Verses": [
         1
       ]
     }
   ],
   "ActiveTab": 2,
-  "Height": 851,
-  "Left": 407,
-  "Top": 150,
+  "Height": 878,
+  "Left": 671,
+  "Top": 124,
   "Maximized": false,
+  "PersonWindowWidth": 521,
+  "PersonWindowHeight": 554,
+  "PersonWindowLeft": 1166,
+  "PersonWindowTop": 94,
   "Marks": [
     {
       "Reference": "詩篇 91",
@@ -87,7 +120,7 @@
     {
       "Reference": "以弗所書 2:8",
       "Level": 3,
-      "Text": "你們得救是本乎恩，也因着信；這並不是出於自己，而是上帝所賜的；"
+      "Text": "你們得救是本乎恩，也因著信；這並不是出於自己，而是神所賜的；"
     },
     {
       "Reference": "以弗所書 2:9",
@@ -98,6 +131,51 @@
       "Reference": "約翰福音 3:16",
       "Level": 1,
       "Text": "「神愛世人，甚至將他獨一的兒子賜給他們，叫一切信他的人不致滅亡，反得永生。"
+    },
+    {
+      "Reference": "以弗所書 2",
+      "Level": 1,
+      "Text": ""
+    },
+    {
+      "Reference": "詩篇 91:14",
+      "Level": 1,
+      "Text": "「因為他專心愛我，我要搭救他； 因為他認識我的名，我要把他安置在高處。"
+    },
+    {
+      "Reference": "詩篇 91:1",
+      "Level": 1,
+      "Text": "住在至高者隱密處的， 必住在全能者的蔭下。"
+    },
+    {
+      "Reference": "詩篇 91:10",
+      "Level": 1,
+      "Text": "禍患必不臨到你， 災害也不挨近你的帳棚。"
+    },
+    {
+      "Reference": "詩篇 91:9",
+      "Level": 1,
+      "Text": "因為耶和華是我的避難所， 你以至高者為居所，"
+    },
+    {
+      "Reference": "約翰福音 3:17",
+      "Level": 1,
+      "Text": "因為神差他的兒子到世上來，不是要定世人的罪，而是要使世人因他得救。"
+    },
+    {
+      "Reference": "詩篇 91:2",
+      "Level": 1,
+      "Text": "我要向耶和華說： 「我的避難所、我的山寨、 我的神，你是我所倚靠的。」"
+    },
+    {
+      "Reference": "詩篇 91:4",
+      "Level": 1,
+      "Text": "他必用自己的翎毛遮蔽你； 你要投靠在他翅膀底下， 他的信實是大小的盾牌。"
+    },
+    {
+      "Reference": "詩篇 91:15",
+      "Level": 1,
+      "Text": "他若求告我，我就應允他； 他在急難中，我與他同在； 我要搭救他，使他尊貴。"
     }
   ],
   "MarkSpans": [
@@ -107,6 +185,27 @@
       "Text": "一粒麥子不落在地裏死了，仍舊是一粒；若是死了，就結出許多子粒來。",
       "Level": 1,
       "Start": 11
+    },
+    {
+      "Reference": "馬太福音 7:7",
+      "Version": "rcuv1",
+      "Text": "你們祈求，就給你們；尋找，就找到；叩門，就給你們開門",
+      "Level": 1,
+      "Start": 1
+    },
+    {
+      "Reference": "詩篇 23:1",
+      "Version": "rcuv1",
+      "Text": "耶和華是我的牧者， 我必不致缺乏。",
+      "Level": 1,
+      "Start": 6
+    },
+    {
+      "Reference": "詩篇 23:4",
+      "Version": "rcuv1",
+      "Text": "我雖然行過死蔭的幽谷， 也不怕遭害， 因為你與我同在",
+      "Level": 1,
+      "Start": 0
     }
   ],
   "MarkCategoryNames": [
@@ -132,22 +231,22 @@
     ""
   ],
   "MarkCategoryVisible": [
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
     false,
     false,
     false,
@@ -165,7 +264,7 @@
     "隱藏",
     "盼望"
   ],
-  "SearchVersion": "deuterocanon_zh",
+  "SearchVersion": "rcuv1",
   "SpeechVoice": "Microsoft Yating",
   "SpeechEngine": "edge",
   "SpeechLocalChineseVoice": "Microsoft Yating",
@@ -174,7 +273,7 @@
   "SpeechEdgeChineseVoice": "zh-TW-HsiaoChenNeural",
   "SpeechEdgeEnglishVoice": "en-US-AriaNeural",
   "SpeechRate": 0,
-  "SpeechVolume": 100,
+  "SpeechVolume": 60,
   "SpeechAutoAdvance": false,
   "SpeechReadVerseNumbers": false,
   "SpeechReadChapterHeading": true

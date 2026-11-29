@@ -331,6 +331,9 @@ public sealed record MarkRow(string Reference, int Level, string Text, string Ca
     /// <summary>存檔時的起始位置；只是提示，經文改過就靠 <see cref="Span"/> 重新找。</summary>
     public int SpanStart { get; init; }
 
+    /// <summary>合併列包含的原始標記參照；單筆時只有自己，章標記與字詞標記為空。</summary>
+    public IReadOnlyList<string> Sources { get; init; } = [];
+
     /// <summary>文字標記所屬譯本的顯示名稱；整節／整章標記沒有譯本，回空字串。</summary>
     public string VersionLabel => !IsSpan
         ? string.Empty
@@ -580,6 +583,9 @@ public sealed record FontChoice(string Code, string Name, string Primary)
     public override string ToString() => Name;
 }
 
+/// <summary>「回到上一個跳轉」記住的位置：只記卷章，不記節範圍與譯本。</summary>
+public readonly record struct ReadingSpot(BibleBook Book, int Chapter);
+
 /// <summary>
 /// 一個閱讀頁籤。位置、各欄譯本、讀法各存一份，切回頁籤就回到離開時的樣子；
 /// 字級／字型／粗體是全域偏好，不跟著頁籤跑。
@@ -615,6 +621,12 @@ public sealed class ReadingTab : INotifyPropertyChanged
     /// 切回來時沿用同一節，比像素位置耐得住字級與視窗大小改變。
     /// </summary>
     public IReadOnlyList<int>? Verses { get; set; }
+
+    /// <summary>
+    /// 每一欄「回到上一個跳轉」的歷史；只存在這次執行，不寫進 settings。
+    /// 只記使用者主動跳轉的位置，上一章／下一章不算。
+    /// </summary>
+    public List<ReadingSpot>[] BackStacks { get; set; } = [[], [], [], []];
 
     /// <summary>頁籤上的字，例如「創世記 1:1–5」。太長由畫面截斷。</summary>
     public string Title
@@ -663,6 +675,42 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
 
     private readonly BibleRepository? _repository;
     private readonly string? _dataRoot;
+
+    /// <summary>data\人物\人物年表.tsv 的事件；沒有資料檔時是空的。</summary>
+    private IReadOnlyList<PersonEvent> _personEvents;
+
+    /// <summary>希伯來年 → 那一年的人物事件，曆法格與年份卡都靠這份對照。</summary>
+    private IReadOnlyDictionary<int, IReadOnlyList<PersonEvent>> _personEventsByYear = new Dictionary<int, IReadOnlyList<PersonEvent>>();
+
+    /// <summary>data\人物\聖經事件.tsv；事件自己的記錄，不屬於任何人物。</summary>
+    private IReadOnlyList<SacredEvent> _sacredEvents = [];
+
+    /// <summary>希伯來年 → 那一年可上曆法的聖經大事。</summary>
+    private IReadOnlyDictionary<int, IReadOnlyList<SacredEvent>> _sacredEventsByYear = new Dictionary<int, IReadOnlyList<SacredEvent>>();
+
+    /// <summary>人物 → 他自己的事件（生子、旅程等）；人物清單在生歿資料底下列出這幾筆。</summary>
+    private IReadOnlyDictionary<string, IReadOnlyList<PersonEvent>> _personalEventsByPerson = new Dictionary<string, IReadOnlyList<PersonEvent>>();
+
+    /// <summary>data\人物\生歿年表.tsv；只列聖經有記載生卒或享年的人。</summary>
+    private IReadOnlyList<PersonLife> _personLives;
+
+    /// <summary>data\人物\世界歷史.tsv；世界史的重要時間點。</summary>
+    private IReadOnlyList<WorldEvent> _worldHistory;
+
+    /// <summary>希伯來年 → 世界歷史事件，曆法格用來標「事件 N」。</summary>
+    private IReadOnlyDictionary<int, IReadOnlyList<WorldEvent>> _worldHistoryByYear;
+
+    /// <summary>data\人物；使用者自訂事件也寫在這裡。</summary>
+    private readonly string _personDataFolder;
+
+    /// <summary>自訂事件；不混進聖經人物或世界歷史。</summary>
+    private IReadOnlyList<CustomEvent> _customEvents = [];
+
+    /// <summary>人物面板目前顯示的是生歿、年代圖、聖經事件或世界歷史。</summary>
+    private PersonPanelMode _personPanelMode = PersonPanelMode.Lives;
+
+    /// <summary>人物面板的期別或分類清單（第一個是「全部」）。</summary>
+    private IReadOnlyList<string> _personPeriods = ["全部"];
 
     /// <summary>朗讀自動換章時先改好位置再 Reload，避免被當成使用者導覽而停掉朗讀。</summary>
     private bool _speechNavigating;
@@ -722,6 +770,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
     private int _indexColumn;
     private int _activeTabIndex;
 
+    /// <summary>每一欄「回到上一個跳轉」的歷史；跟著頁籤走，不寫進 settings。</summary>
+    private List<ReadingSpot>[] _backStacks = [[], [], [], []];
+    private const int MaxBackStack = 30;
+
+    /// <summary>啟動時載入上次的位置不算一次跳轉。</summary>
+    private bool _suppressHistory;
+
     /// <summary>全文搜尋查哪一個譯本；跟閱讀欄的譯本分開，換了不必動畫面。</summary>
     private SearchScope _searchVersion = BibleRepository.FindSearchScope("ttvhl2021") ?? BibleRepository.SearchScopes[0];
 
@@ -748,6 +803,27 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
     {
         _repository = repository;
         _dataRoot = dataRoot;
+        _personEvents = PersonTimeline.Load(PersonTimeline.ResolveFolder(dataRoot));
+        _sacredEvents = SacredEvents.Load(SacredEvents.ResolveFolder(dataRoot));
+        RebuildPersonEventMaps();
+        RebuildSacredEventMaps();
+        _personDataFolder = PersonLives.ResolveFolder(dataRoot);
+        _personLives = PersonLives.Load(_personDataFolder);
+        _customPersonEvents = CustomPersonEvents.Load(_personDataFolder);
+        _customPeople = CustomPeople.Load(_personDataFolder);
+        AttachCustomPersonEvents();
+        RebuildCustomPeopleByYear();
+        _customEvents = CustomEvents.Load(_personDataFolder);
+        _personPeriods = ["全部", .. PersonLives.PeriodsIn(_personLives)];
+        _worldHistory = WorldHistory.Load(WorldHistory.ResolveFolder(dataRoot));
+        _worldHistoryByYear = _worldHistory
+            .GroupBy(item => item.HebrewYear)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<WorldEvent>)[
+                    .. group
+                        .OrderBy(item => item.GregorianYear)
+                        .ThenBy(item => item.Event, StringComparer.Ordinal)]);
 
         var settings = saved ?? new AppSettings();
 
@@ -898,7 +974,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             ReadChapterHeading = settings.SpeechReadChapterHeading ?? true,
         });
 
-        LoadReference(startReference);
+        _suppressHistory = true;
+        try
+        {
+            LoadReference(startReference);
+        }
+        finally
+        {
+            _suppressHistory = false;
+        }
 
         // 驗收用：LIKEJ_BIBLES_SEARCH=關鍵字，開場直接顯示搜尋結果。
         var search = Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SEARCH");
@@ -1021,6 +1105,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         if (_columnCount == count) return;
 
         _columnCount = count;
+
+        // 欄數縮減時，被收起來的那幾欄不要再留著上次的跳轉歷史；
+        // 之後把欄數加回來才不會突然出現一個舊位置。
+        for (var index = count; index < _backStacks.Length; index++) _backStacks[index].Clear();
+
         OnPropertyChanged(nameof(ColumnCount));
         OnPropertyChanged(nameof(IsSingleColumn));
         OnPropertyChanged(nameof(IsTwoColumns));
@@ -1054,9 +1143,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         var books = new List<BibleBook?> { _book, _freeBooks[1], _freeBooks[2], _freeBooks[3] };
         var chapters = new List<int> { _chapter, _freeChapters[1], _freeChapters[2], _freeChapters[3] };
 
+        var backStacks = _backStacks.Select(stack => stack.ToList()).ToList();
         versions.RemoveAt(index);
         books.RemoveAt(index);
         chapters.RemoveAt(index);
+        backStacks.RemoveAt(index);
+        backStacks.Add([]);
+        _backStacks = [.. backStacks];
 
         // 補回第 4 個位置（之後把欄數加回來才有東西可用）：譯本挑一個還沒在用的，
         // 位置就沿用現在最後一欄。
@@ -1308,8 +1401,37 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
     /// <summary>名稱或勾選狀態變了：清單要跟著重算（名稱也會出現在面板列上）。</summary>
     private void OnMarkCategoryChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (_suppressMarkRebuild) return;
+
         if (e.PropertyName is nameof(MarkCategoryItem.IsVisible) or nameof(MarkCategoryItem.Name))
             RebuildMarkRows();
+    }
+
+    /// <summary>「全勾」「全不勾」批量設定時暫停逐筆重算，最後只算一次。</summary>
+    private bool _suppressMarkRebuild;
+
+    /// <summary>
+    /// 面板的「全勾」「全不勾」：一次設定 20 類。
+    /// 依既有規則，全勾與全不勾的畫面都是「顯示全部」，差別只在勾選狀態（存檔會照存）。
+    /// </summary>
+    public void SetAllMarkCategoriesVisible(bool visible) => UpdateAllMarkCategories(_ => visible);
+
+    /// <summary>「反選」：勾的變不勾、不勾的變勾（只影響清單篩選，不動標記本身）。</summary>
+    public void InvertMarkCategoriesVisible() => UpdateAllMarkCategories(category => !category.IsVisible);
+
+    private void UpdateAllMarkCategories(Func<MarkCategoryItem, bool> next)
+    {
+        _suppressMarkRebuild = true;
+        try
+        {
+            foreach (var category in _markCategories) category.IsVisible = next(category);
+        }
+        finally
+        {
+            _suppressMarkRebuild = false;
+        }
+
+        RebuildMarkRows();
     }
 
     private bool IsMarkLevelVisible(int level)
@@ -1467,8 +1589,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         }
         else
         {
-            var text = _marks.TryGetValue(row.Reference, out var mark) ? mark.Text : row.Text;
-            _marks[row.Reference] = (level, text);
+            var sources = row.Sources.Count > 0 ? row.Sources : [row.Reference];
+            foreach (var source in sources)
+            {
+                var text = _marks.TryGetValue(source, out var mark) ? mark.Text : row.Text;
+                _marks[source] = (level, text);
+            }
         }
 
         ApplyMarks();
@@ -1504,6 +1630,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             return;
         }
 
+        RememberSpotBefore(0, reference.Book, reference.Chapter);
         _book = reference.Book;
         _chapter = reference.Chapter;
         _fromVerse = null;
@@ -1539,6 +1666,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
     private void LoadIntoColumn(int columnIndex, BibleReference reference, BibleVersion? preferred = null)
     {
         columnIndex = Math.Clamp(columnIndex, 0, Math.Max(0, _columns.Count - 1));
+        RememberSpotBefore(columnIndex, reference.Book, reference.Chapter);
         PreferEdition(columnIndex, reference.Book, preferred);
 
         if (columnIndex <= 0)
@@ -1581,7 +1709,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         {
             if (!_spans.Remove(row.Id)) return;
         }
-        else if (!_marks.Remove(row.Reference)) return;
+        else
+        {
+            var sources = row.Sources.Count > 0 ? row.Sources : [row.Reference];
+            var removed = false;
+            foreach (var source in sources) removed |= _marks.Remove(source);
+            if (!removed) return;
+        }
 
         ApplyMarks();
         RebuildMarkRows();
@@ -1857,27 +1991,96 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         // 三種型態全不勾＝全部顯示：跟 20 顆分類一樣，預設不必先勾滿才有東西看。
         var showAllTypes = !ShowChapterMarks && !ShowVerseMarks && !ShowSpanMarks;
 
-        MarkRows = _marks
+        var rows = new List<MarkRow>();
+
+        // 整章標記：沒有節號，照原樣一列。
+        rows.AddRange(_marks
+            .Where(mark => !mark.Key.Contains(':'))
             .Where(mark => IsMarkLevelVisible(mark.Value.Level))
-            .Where(mark => showAllTypes || (mark.Key.Contains(':') ? ShowVerseMarks : ShowChapterMarks))
+            .Where(_ => showAllTypes || ShowChapterMarks)
             .Select(mark => new MarkRow(
                 mark.Key,
                 mark.Value.Level,
                 ResolveMarkText(mark.Key, mark.Value.Text),
-                MarkCategoryName(mark.Value.Level)))
-            .Concat(_spans.Values
-                .Where(span => (showAllTypes || ShowSpanMarks) && IsMarkLevelVisible(span.Level))
-                .Select(span => new MarkRow(
-                    span.Reference,
-                    span.Level,
-                    ResolveMarkText(span.Reference, string.Empty, span.Version),
-                    MarkCategoryName(span.Level))
+                MarkCategoryName(mark.Value.Level))));
+
+        // 整節標記：同分類、同一卷同一章、節號連續（或重疊）就合成一列，
+        // 例如以弗所書 2:8 與 2:9 → 「以弗所書 2:8–9」。
+        var verses = _marks
+            .Where(mark => mark.Key.Contains(':'))
+            .Where(mark => IsMarkLevelVisible(mark.Value.Level))
+            .Where(_ => showAllTypes || ShowVerseMarks)
+            .Select(mark => (
+                Key: mark.Key,
+                mark.Value.Level,
+                Text: ResolveMarkText(mark.Key, mark.Value.Text),
+                Parsed: BibleReference.TryParse(mark.Key)))
+            .Where(item => item.Parsed is not null)
+            .OrderBy(item => MarkOrder(item.Key))
+            .ToList();
+
+        var groups = new List<List<(string Key, int Level, string Text, BibleReference Parsed)>>();
+        foreach (var item in verses)
+        {
+            var parsed = item.Parsed!;
+            if (groups.Count > 0)
+            {
+                var group = groups[^1];
+                var first = group[0];
+                var last = group[^1];
+                var lastEnd = last.Parsed.ToVerse ?? last.Parsed.FromVerse ?? 0;
+                var nextStart = parsed.FromVerse ?? 0;
+
+                if (first.Level == item.Level
+                    && first.Parsed.Book.Short == parsed.Book.Short
+                    && first.Parsed.Chapter == parsed.Chapter
+                    && nextStart > 0
+                    && nextStart <= lastEnd + 1)
                 {
-                    Id = SpanKey(span),
-                    Span = span.Text,
-                    Version = span.Version,
-                    SpanStart = span.Start,
-                }))
+                    group.Add((item.Key, item.Level, item.Text, parsed));
+                    continue;
+                }
+            }
+
+            groups.Add([(item.Key, item.Level, item.Text, parsed)]);
+        }
+
+        rows.AddRange(groups.Select(group =>
+        {
+            var first = group[0];
+            var last = group[^1];
+            var firstVerse = first.Parsed.FromVerse ?? 0;
+            var lastVerse = last.Parsed.ToVerse ?? last.Parsed.FromVerse ?? 0;
+            var reference = group.Count == 1
+                ? first.Key
+                : $"{first.Parsed.Book.Name} {first.Parsed.Chapter}:{firstVerse}–{lastVerse}";
+
+            return new MarkRow(
+                reference,
+                first.Level,
+                string.Join(" ", group.Select(item => item.Text)),
+                MarkCategoryName(first.Level))
+            {
+                Sources = group.Select(item => item.Key).ToList(),
+            };
+        }));
+
+        // 字詞標記維持一筆一列，不合併。
+        rows.AddRange(_spans.Values
+            .Where(span => (showAllTypes || ShowSpanMarks) && IsMarkLevelVisible(span.Level))
+            .Select(span => new MarkRow(
+                span.Reference,
+                span.Level,
+                ResolveMarkText(span.Reference, string.Empty, span.Version),
+                MarkCategoryName(span.Level))
+            {
+                Id = SpanKey(span),
+                Span = span.Text,
+                Version = span.Version,
+                SpanStart = span.Start,
+            }));
+
+        MarkRows = rows
             .OrderBy(row => MarkOrder(row.Reference))
             .ToList();
 
@@ -2066,6 +2269,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         tab.IsActive = true;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         RestoreTab(tab);
+
         watch.Stop();
         if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_TIMING") == "1")
         {
@@ -2086,6 +2290,46 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         _activeTabIndex++;
         tab.IsActive = true;
         UpdateCloseFlags();
+    }
+
+    /// <summary>
+    /// 自由模式：以某一欄的卷章為基準，在目前這頁後面開一個對照頁籤。
+    /// 那一欄的譯本排第一，其餘欄的譯本照原順序接下去；
+    /// <paramref name="firstVerse"/> 是右鍵選單的那一節，整章照讀，換頁後捲到那裡。
+    /// </summary>
+    public void OpenCompareTabFromColumn(int columnIndex, int firstVerse)
+    {
+        if (_mode != ReadingMode.Free || columnIndex < 0 || columnIndex >= _columns.Count) return;
+
+        var book = ColumnBook(columnIndex);
+        var chapter = ColumnChapter(columnIndex);
+        if (book is null || chapter <= 0) return;
+
+        var reference = new BibleReference(book, chapter, null, null).Display;
+        var versions = new List<string> { _columns[columnIndex].Version.Code };
+        foreach (var column in _columns)
+        {
+            if (!versions.Contains(column.Version.Code, StringComparer.Ordinal))
+                versions.Add(column.Version.Code);
+        }
+
+        var tab = new ReadingTab
+        {
+            Reference = reference,
+            LeftVersion = versions[0],
+            RightVersion = versions.Count > 1 ? versions[1] : versions[0],
+            Mode = "compare",
+            ColumnCount = versions.Count,
+            Versions = versions,
+            References = versions.Select(_ => reference).ToList(),
+            Verses = [firstVerse > 0 ? firstVerse : 1],
+            Title = reference,
+        };
+
+        SyncActiveTab();
+        Tabs.Insert(_activeTabIndex + 1, tab);
+        UpdateCloseFlags();
+        ActivateTab(tab);
     }
 
     /// <summary>
@@ -2154,6 +2398,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         // 舊欄位留著，舊版程式與舊檔才讀得懂。
         tab.RightReference = tab.References.Count > 1 ? tab.References[1] : null;
         tab.Title = BuildTabTitle();
+        tab.BackStacks = [.. _backStacks.Select(stack => stack.ToList())];
     }
 
     /// <summary>頁籤上只放讀得到的位置；自由對照時每一欄都寫，方便分辨。</summary>
@@ -2219,6 +2464,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             _freeChapters[index] = reference?.Chapter ?? main.Chapter;
         }
 
+        _backStacks = [.. tab.BackStacks.Select(stack => stack.ToList())];
         RebuildColumns();
     }
 
@@ -2341,6 +2587,70 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         // 一般換章是整段換掉，Reload 會要求全部回第一節；這裡再補一次，只捲動這一欄。
         if (_mode == ReadingMode.Free)
             ColumnVerseLocate?.Invoke(this, (index, 1));
+    }
+
+    /// <summary>
+    /// 跳轉前記住這一欄原來的位置；同一卷章不重複記。
+    /// 上一章／下一章、朗讀自動接續、切頁籤都不呼叫這裡。
+    /// </summary>
+    private void RememberSpotBefore(int columnIndex, BibleBook book, int chapter)
+    {
+        if (_suppressHistory) return;
+        if (columnIndex < 0 || columnIndex >= _columns.Count) return;
+
+        var currentBook = ColumnBook(columnIndex);
+        var currentChapter = ColumnChapter(columnIndex);
+        if (currentBook is null || currentChapter <= 0) return;
+        if (currentBook == book && currentChapter == chapter) return;
+
+        var stack = _backStacks[columnIndex];
+        stack.Add(new ReadingSpot(currentBook, currentChapter));
+        if (stack.Count > MaxBackStack) stack.RemoveAt(0);
+    }
+
+    /// <summary>這一欄有沒有可以回去的跳轉位置。</summary>
+    public bool CanGoBackColumn(int columnIndex) =>
+        columnIndex >= 0 && columnIndex < _columns.Count && _backStacks[columnIndex].Count > 0;
+
+    /// <summary>右鍵選單顯示的「回到上一個跳轉」目標；沒有就回空字串。</summary>
+    public string BackTargetText(int columnIndex)
+    {
+        if (!CanGoBackColumn(columnIndex)) return string.Empty;
+
+        var spot = _backStacks[columnIndex][^1];
+        return $"{spot.Book.Name} 第 {spot.Chapter} 章";
+    }
+
+    /// <summary>
+    /// 回到這一欄上一個跳轉的位置。只回卷章，不還原譯本或節範圍；
+    /// 上一章／下一章不算一次跳轉，所以連按幾章之後仍回到跳轉前的位置。
+    /// </summary>
+    public void GoBackColumn(int columnIndex)
+    {
+        if (!CanGoBackColumn(columnIndex)) return;
+
+        var stack = _backStacks[columnIndex];
+        var spot = stack[^1];
+        stack.RemoveAt(stack.Count - 1);
+
+        if (columnIndex == 0 || _mode != ReadingMode.Free)
+        {
+            _book = spot.Book;
+            _chapter = spot.Chapter;
+            _fromVerse = null;
+            _toVerse = null;
+        }
+        else
+        {
+            _freeBooks[columnIndex] = spot.Book;
+            _freeChapters[columnIndex] = spot.Chapter;
+        }
+
+        Reload();
+
+        // 自由對照只有回去的那一欄回第一節，其他欄留在原位。
+        if (_mode == ReadingMode.Free)
+            ColumnVerseLocate?.Invoke(this, (columnIndex, 1));
     }
 
     // ── 狀態與內容 ───────────────────────────────────────────
@@ -2505,6 +2815,20 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             withReference,
             column?.Version.Name);
     }
+
+    /// <summary>
+    /// 右鍵那一節的「卷 章:節」，給「用瀏覽器搜尋」在沒有選字時用；
+    /// 空白格或找不到那一欄就回空字串（呼叫端把選單項收起來）。
+    /// </summary>
+    public string VerseReferenceOf(int columnIndex, string label)
+    {
+        if (ColumnAt(columnIndex) is not { } column || label.Length == 0) return string.Empty;
+        return $"{column.BookName} {column.Chapter}:{label}";
+    }
+
+    /// <summary>選章畫面的「卷 章」，給右鍵搜尋整章用（節號留空）。</summary>
+    public string ChapterReferenceOf(int chapter) =>
+        chapter > 0 && IndexBook.Name.Length > 0 ? $"{IndexBook.Name} {chapter}" : string.Empty;
 
     /// <summary>選取的整段（一節一行）；跨欄時每一欄自成一段，中間空一行。</summary>
     public string CopySelection(bool withReference)
@@ -2926,6 +3250,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             return;
         }
 
+        RememberSpotBefore(0, hit.Book, hit.Chapter);
         _book = hit.Book;
         _chapter = hit.Chapter;
         _fromVerse = null;
@@ -2968,8 +3293,23 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
     public int SpeechStartVerse(int column) =>
         _selectedVerses.TryGetValue(column, out var selected) && selected.Count > 0 ? selected.Min : 0;
 
-    /// <summary>從某一欄目前顯示的節開始朗讀（欄位標頭的「朗讀」）。</summary>
+    /// <summary>從某一欄目前顯示的節開始朗讀（朗讀選單的「從指定欄朗讀」）。</summary>
     public void SpeakColumnChapter(int column) => ReadAloud.Start(column);
+
+    /// <summary>
+    /// 欄位標頭的「朗讀」：這一欄正在念就暫停、暫停中就繼續；別欄在念時才切換到這一欄，
+    /// 免得按第 2 欄的「朗讀」卻把第 1 欄暫停。
+    /// </summary>
+    public void ToggleColumnChapter(int column)
+    {
+        if (ReadAloud.IsActive && ReadAloud.ActiveColumn == column)
+        {
+            ReadAloud.TogglePlay(column);
+            return;
+        }
+
+        ReadAloud.Start(column);
+    }
 
     /// <summary>
     /// 右鍵某一節的朗讀。singleVerse＝只念這一節；否則從這一節一路念到章末。
@@ -3153,6 +3493,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
             return;
         }
 
+        RememberSpotBefore(0, reference.Book, reference.Chapter);
         _book = reference.Book;
         _chapter = reference.Chapter;
         _fromVerse = reference.FromVerse;
@@ -3216,6 +3557,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
     /// <summary>直接切到某一卷某一章（索引第二步按下章號時用）；自由對照時改那一欄。</summary>
     public void GoToBook(BibleBook book, int chapter)
     {
+        RememberSpotBefore(_mode == ReadingMode.Free && _indexColumn > 0 ? _indexColumn : 0, book, chapter);
+
         if (_mode == ReadingMode.Free && _indexColumn > 0)
         {
             _freeBooks[_indexColumn] = book;
@@ -3257,6 +3600,2531 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         IsIndexOpen = false;
         IsChoosingChapter = false;
         _indexColumn = 0;
+    }
+
+    // ── 曆法（六千年表） ─────────────────────────────────────
+
+    private bool _isCalendarOpen;
+    private JubileeBlock _calendarBlock = JubileeBlock.Containing(Shmita.OldestYear);
+    private string _calendarJumpText = string.Empty;
+
+    /// <summary>跳轉或「回到今年」指定的年；0 表示沒有指定，只標今年。</summary>
+    private int _calendarTargetYear;
+
+    /// <summary>
+    /// 曆法表：希伯來年 1–6000，一框 49 年＝七個安息年週期，框後第 50 年標禧年。
+    /// 占地跟書卷索引一樣，一次看一框（123 框，不需要把六千年全畫出來）。
+    /// </summary>
+    public bool IsCalendarOpen
+    {
+        get => _isCalendarOpen;
+        private set
+        {
+            if (_isCalendarOpen == value) return;
+            _isCalendarOpen = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CalendarButtonText));
+            OnPropertyChanged(nameof(CalendarButtonTip));
+        }
+    }
+
+    /// <summary>頂列的曆法按鈕：面板開著就變成「關閉」，跟查詢、標記同一套。</summary>
+    public string CalendarButtonText => IsCalendarOpen ? "關閉曆法" : "曆法";
+
+    public string CalendarButtonTip => IsCalendarOpen ? "收起曆法表" : "猶太曆六千年與西元對照";
+
+    public JubileeBlock CalendarBlock
+    {
+        get => _calendarBlock;
+        private set
+        {
+            _calendarBlock = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CalendarTitleText));
+            OnPropertyChanged(nameof(CalendarRangeText));
+            OnPropertyChanged(nameof(CalendarSubtitleText));
+            InvalidateCalendarRows();
+            OnPropertyChanged(nameof(CanGoPreviousCalendarBlock));
+            OnPropertyChanged(nameof(CanGoNextCalendarBlock));
+        }
+    }
+
+    /// <summary>例如「希伯來 5783–5831」。</summary>
+    public string CalendarTitleText => $"希伯來 {CalendarBlock.Display}";
+
+    /// <summary>這一框對照的西元範圍，例如「2022–2071」。</summary>
+    public string CalendarRangeText =>
+        GregorianDate.FormatYearRange(CalendarBlock.Years[0].StartsOn, CalendarBlock.Years[^1].EndsOn);
+
+    /// <summary>例如「第 119 輪禧年週期・西元 2022–2071・禧年 5832（下一輪起點）」。</summary>
+    public string CalendarSubtitleText => CalendarBlock.HasJubilee
+        ? $"第 {CalendarBlock.Number} 輪禧年週期・{CalendarRangeText}・禧年 {CalendarBlock.JubileeYear}（下一輪起點）"
+        : $"第 {CalendarBlock.Number} 輪禧年週期・{CalendarRangeText}";
+
+    private IReadOnlyList<CalendarRow>? _calendarRows;
+
+    /// <summary>
+    /// 七列，每列七年；列標籤是那七年的年號範圍，Number 是安息年週期編號。
+    /// 換框或跳轉才重建；換「顯示節期的那一年」只改那一格的 <see cref="CalendarCell.IsFeastYear"/>，
+    /// 否則滑鼠底下的格子會被換掉，滑過事件又重來一次。
+    /// </summary>
+    public IReadOnlyList<CalendarRow> CalendarRows => _calendarRows ??= BuildCalendarRows();
+
+    IReadOnlyList<CalendarRow> BuildCalendarRows()
+    {
+        var today = CalendarTodayYear;
+        var target = _calendarTargetYear;
+
+        return
+        [
+            .. CalendarBlock.Cycles.Select(cycle => new CalendarRow(
+                (cycle[0].Number - 1) / Shmita.CycleLength + 1,
+                RowLabel(cycle),
+                [
+                    .. cycle.Select(year =>
+                    {
+                        var people = PeopleInYear(year.Number);
+                        var peopleLabels = people
+                            .GroupBy(person => person.LabelPerson)
+                            .Select(group => BuildPersonCellLabel(group.Key, group))
+                            .ToList();
+                        var customEventCount = CustomEventsInYear(year.Number).Count;
+                        var customPeople = CustomPeopleInYear(year.Number);
+                        var events = BuildCalendarEvents(year.Number);
+                        var eventCount = events.Count;
+
+                        return new CalendarCell(
+                            year.Number,
+                            GregorianDate.FormatMonthRange(year.StartsOn, year.EndsOn),
+                            year.IsShmita
+                                ? $"安息年：土地休耕、債務豁免\n{GregorianDate.FormatDateRange(year.StartsOn, year.EndsOn)}"
+                                : GregorianDate.FormatDateRange(year.StartsOn, year.EndsOn),
+                            year.IsShmita,
+                            year.Number == today,
+                            year.Number == target,
+                            PersonCellLabel(peopleLabels),
+                            peopleLabels.Count,
+                            year.Number == _calendarSelectedYear,
+                            CalendarEventCellLabel(events),
+                            eventCount,
+                            customEventCount,
+                            CustomPersonCellLabel(customPeople),
+                            customPeople.GroupBy(item => item.Name).Count(),
+                            BuildCalendarEventTooltip(
+                                year.Number,
+                                people,
+                                SacredEventsInYear(year.Number),
+                                WorldEventsInYear(year.Number),
+                                CustomEventsInYear(year.Number),
+                                customPeople),
+                            BuildPersonTooltip(year.Number, people),
+                            BuildCustomPersonTooltip(year.Number, customPeople));
+                    }),
+                ])),
+        ];
+    }
+
+    /// <summary>那一年的人物事件；沒有資料就回空清單。</summary>
+    IReadOnlyList<PersonEvent> PeopleInYear(int hebrewYear) =>
+        _personEventsByYear.TryGetValue(hebrewYear, out var events) ? events : [];
+
+    /// <summary>那一年有生或歿的自訂人物；沒有資料就回空清單。</summary>
+    IReadOnlyList<CalendarCustomPersonItem> CustomPeopleInYear(int hebrewYear) =>
+        _customPeopleByYear.TryGetValue(hebrewYear, out var items) ? items : [];
+
+    void AttachCustomPersonEvents()
+    {
+        var byPerson = _customPersonEvents
+            .GroupBy(item => item.Person, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<CustomPersonEvent>)[
+                    .. group
+                        .OrderBy(item => item.Date.DayNumber)
+                        .ThenBy(item => item.Title, StringComparer.Ordinal)],
+                StringComparer.Ordinal);
+
+        _customPeople = _customPeople
+            .Select(person => person with
+            {
+                Events = byPerson.TryGetValue(person.Name, out var events) ? events : [],
+            })
+            .ToList();
+    }
+
+    void RebuildCustomPeopleByYear()
+    {
+        var map = new Dictionary<int, List<CalendarCustomPersonItem>>();
+
+        foreach (var person in _customPeople)
+        {
+            if (person.BirthHebrewYear is { } birth)
+                Add(birth, new CalendarCustomPersonItem(person, true));
+
+            if (person.DeathHebrewYear is { } death)
+                Add(death, new CalendarCustomPersonItem(person, false));
+
+            foreach (var item in person.Events)
+                Add(item.HebrewYear, new CalendarCustomPersonItem(person, false, item.Title));
+        }
+
+        _customPeopleByYear = map.ToDictionary(
+            pair => pair.Key,
+            pair => (IReadOnlyList<CalendarCustomPersonItem>)[
+                .. pair.Value
+                    .OrderBy(item => item.Name, StringComparer.Ordinal)
+                    .ThenBy(item => item.IsEvent ? 2 : item.IsBirth ? 0 : 1)
+                    .ThenBy(item => item.Marker, StringComparer.Ordinal)]);
+
+        void Add(int year, CalendarCustomPersonItem item)
+        {
+            if (!map.TryGetValue(year, out var list))
+            {
+                list = [];
+                map[year] = list;
+            }
+
+            list.Add(item);
+        }
+    }
+
+    /// <summary>那一年的聖經大事（創世、洪水、出埃及等）；沒有資料就回空清單。</summary>
+    IReadOnlyList<SacredEvent> SacredEventsInYear(int hebrewYear) =>
+        _sacredEventsByYear.TryGetValue(hebrewYear, out var events) ? events : [];
+
+    /// <summary>那一年的世界歷史事件；沒有資料就回空清單。</summary>
+    IReadOnlyList<WorldEvent> WorldEventsInYear(int hebrewYear) =>
+        _worldHistoryByYear.TryGetValue(hebrewYear, out var events) ? events : [];
+
+    /// <summary>那一年使用者自己加的事件；沒有資料就回空清單。</summary>
+    IReadOnlyList<CustomEvent> CustomEventsInYear(int hebrewYear) =>
+        [.. _customEvents.Where(item => item.HebrewYear == hebrewYear)];
+
+    /// <summary>事件卡：聖經大事與世界歷史放在同一張卡，但標籤分得出來。</summary>
+    IReadOnlyList<CalendarEventItem> BuildCalendarEvents(int hebrewYear) =>
+    [
+        .. SacredEventsInYear(hebrewYear).Select(item => new CalendarEventItem(
+            item.Title,
+            item.Period,
+            item.BasisText,
+            item.Reference,
+            item.Note,
+            false)),
+        .. WorldEventsInYear(hebrewYear).Select(item => new CalendarEventItem(
+            item.Event,
+            item.Category,
+            "世界歷史",
+            item.YearText,
+            item.Note,
+            true)),
+        .. CustomEventsInYear(hebrewYear).Select(item => new CalendarEventItem(
+            item.Title,
+            "自訂事件",
+            "自訂",
+            item.DateText,
+            item.Note,
+            false,
+            true)),
+    ];
+
+    /// <summary>事件標籤的 tooltip：分區列出這一年所有可看的事件。</summary>
+    static string BuildCalendarEventTooltip(
+        int hebrewYear,
+        IReadOnlyList<PersonEvent> people,
+        IReadOnlyList<SacredEvent> sacred,
+        IReadOnlyList<WorldEvent> world,
+        IReadOnlyList<CustomEvent> custom,
+        IReadOnlyList<CalendarCustomPersonItem> customPeople)
+    {
+        var sections = new List<string>();
+
+        if (people.Count > 0)
+        {
+            sections.Add("人物\n" + string.Join('\n', people
+                .GroupBy(item => item.LabelPerson)
+                .Select(group => $"{group.Key}：{string.Join('、', group
+                    .OrderBy(item => item.ReferenceOrder)
+                    .Select(item => item.CalendarEventText)
+                    .Distinct())}")));
+        }
+
+        if (sacred.Count > 0)
+            sections.Add("聖經大事\n" + string.Join('\n', sacred.Select(item => $"{item.Title}（{item.Reference}）")));
+
+        if (world.Count > 0)
+            sections.Add("世界歷史\n" + string.Join('\n', world.Select(item => $"{item.Event}（{item.YearText}）")));
+
+        if (custom.Count > 0)
+            sections.Add("自訂事件\n" + string.Join('\n', custom.Select(item => $"{item.Title}（{item.DateText}）")));
+
+        if (customPeople.Count > 0)
+        {
+            sections.Add("自訂人物\n" + string.Join('\n', customPeople
+                .GroupBy(item => item.Name)
+                .Select(group => $"{group.Key}：{string.Join('、', group.Select(item => item.Marker).Distinct())}")));
+        }
+
+        return sections.Count > 0
+            ? $"{hebrewYear} 年\n{string.Join("\n\n", sections)}"
+            : $"{hebrewYear} 年沒有事件";
+    }
+
+    /// <summary>聖經人物標籤的 tooltip：列出這一年的人物與生、歿、事件。</summary>
+    static string BuildPersonTooltip(int hebrewYear, IReadOnlyList<PersonEvent> people)
+    {
+        if (people.Count == 0) return $"{hebrewYear} 年沒有聖經人物";
+
+        var lines = people
+            .GroupBy(item => item.LabelPerson)
+            .Select(group => $"{group.Key}：{string.Join('、', group
+                .OrderBy(item => item.ReferenceOrder)
+                .Select(item => item.CalendarEventText)
+                .Distinct())}");
+
+        return $"{hebrewYear} 年\n{string.Join('\n', lines)}";
+    }
+
+    /// <summary>自訂人物標籤的 tooltip：列出這一年自訂人物的生、歿與事件。</summary>
+    static string BuildCustomPersonTooltip(int hebrewYear, IReadOnlyList<CalendarCustomPersonItem> customPeople)
+    {
+        if (customPeople.Count == 0) return $"{hebrewYear} 年沒有自訂人物";
+
+        var lines = customPeople
+            .GroupBy(item => item.Name)
+            .Select(group => $"{group.Key}：{string.Join('、', group.Select(item => item.Marker))}");
+
+        return $"{hebrewYear} 年\n{string.Join('\n', lines)}";
+    }
+
+    /// <summary>年格上的事件字樣：一筆寫事件名，多筆寫「第一個 +N」。</summary>
+    static string CalendarEventCellLabel(IReadOnlyList<CalendarEventItem> events) =>
+        events.Count switch
+        {
+            0 => string.Empty,
+            1 => events[0].Title,
+            _ => $"{events[0].Title} +{events.Count - 1}",
+        };
+
+    /// <summary>人物卡用：同一個人的多筆事件合成一組，卡片上只寫一次名字。</summary>
+    static IReadOnlyList<CalendarPersonGroup> GroupPeopleInYear(IReadOnlyList<PersonEvent> events) =>
+    [
+        .. events
+            .GroupBy(item => item.LabelPerson)
+            .Select(group =>
+            {
+                var first = group.First();
+                return new CalendarPersonGroup(
+                    first.LabelPerson,
+                    first.Period,
+                    first.BasisText,
+                    [
+                        .. group
+                            .GroupBy(item => item.CalendarEventText == "出生"
+                                ? "出生"
+                                : $"{item.Event}\u001f{item.Reference}")
+                            .Select(duplicate => duplicate.First())
+                            .OrderBy(item => item.ReferenceOrder)
+                            .ThenBy(item => item.Event, StringComparer.Ordinal),
+                    ]);
+            })
+            .OrderBy(group => group.Events[0].ReferenceOrder)
+            .ThenBy(group => group.PersonDisplay, StringComparer.Ordinal),
+    ];
+
+    /// <summary>
+    /// 格子裡的人物字樣：一位寫名字，兩位並列，三位以上只寫代表與人數。
+    /// 出生、去世的年份加「生」「歿」，其他事件只寫名字。
+    /// </summary>
+    static (string Name, string EventText, int Extra) BuildPersonCellLabel(
+        string name,
+        IEnumerable<PersonEvent> events)
+    {
+        var ordered = events
+            .OrderBy(item => item.ReferenceOrder)
+            .ThenBy(item => item.Event, StringComparer.Ordinal)
+            .ToList();
+
+        var life = ordered.FirstOrDefault(IsLifeLike);
+        if (life is not null)
+        {
+            var marker = IsBirthLike(life) ? "生" : "歿";
+            return (name, marker, ordered.Count(item => !IsLifeLike(item)));
+        }
+
+        return (name, ordered[0].CalendarEventText, ordered.Count - 1);
+    }
+
+    static bool IsLifeLike(PersonEvent item) =>
+        item.Event == "去世" || IsBirthLike(item);
+
+    static bool IsBirthLike(PersonEvent item) =>
+        item.Event == "出生" || (item.Event.Length > 1 && item.Event[0] == '生');
+
+    static string PersonCellLabel(IReadOnlyList<(string Name, string EventText, int Extra)> people) =>
+        people.Count switch
+        {
+            0 => string.Empty,
+            1 => WithEvent(people[0]),
+            2 => $"{WithEvent(people[0])}、{WithEvent(people[1])}",
+            _ => $"{WithEvent(people[0])} 等{people.Count}位",
+        };
+
+    static string WithEvent((string Name, string EventText, int Extra) person) =>
+        person.Extra > 0
+            ? $"{person.Name} {person.EventText} +{person.Extra}"
+            : $"{person.Name} {person.EventText}";
+
+    static string CustomPersonCellLabel(IReadOnlyList<CalendarCustomPersonItem> items)
+    {
+        var names = items
+            .GroupBy(item => item.Name)
+            .Select(group =>
+            {
+                var ordered = group
+                    .OrderBy(item => item.IsEvent ? 2 : item.IsBirth ? 0 : 1)
+                    .ThenBy(item => item.Marker, StringComparer.Ordinal)
+                    .ToList();
+                var first = ordered[0];
+                var extras = first.IsEvent
+                    ? ordered.Count - 1
+                    : ordered.Count(item => item.IsEvent);
+                return extras > 0
+                    ? $"{group.Key} {first.Marker} +{extras}"
+                    : $"{group.Key} {first.Marker}";
+            })
+            .ToList();
+
+        return names.Count switch
+        {
+            0 => string.Empty,
+            1 => names[0],
+            2 => $"{names[0]}、{names[1]}",
+            _ => $"{names[0]} 等{names.Count}位",
+        };
+    }
+
+    void InvalidateCalendarRows()
+    {
+        _calendarRows = null;
+        OnPropertyChanged(nameof(CalendarRows));
+    }
+
+    /// <summary>頁尾右下角：今年（依作業系統日期）與它實際的西元起訖日。</summary>
+    public string CalendarTodayText
+    {
+        get
+        {
+            var year = CalendarTodayYear;
+            var startsOn = HebrewCalendarMath.StartOfYear(year);
+            var endsOn = HebrewCalendarMath.EndOfYear(year);
+
+            return $"今年 {year}：{startsOn.Year}/{startsOn.Month}/{startsOn.Day}–"
+                + $"{endsOn.Year}/{endsOn.Month}/{endsOn.Day}";
+        }
+    }
+
+    /// <summary>跳轉目標：只輸入數字，用下拉選這一格是什麼。Hint 是輸入框的提示數字。</summary>
+    public IReadOnlyList<CalendarJumpTarget> CalendarJumpModes { get; } =
+    [
+        new("希伯來年", "5789"),
+        new("西元", "2028"),
+        new("西元前", "3761"),
+        new("安息年週期", "827"),
+        new("禧年框", "119"),
+    ];
+
+    private int _calendarJumpMode;
+
+    public int CalendarJumpMode
+    {
+        get => _calendarJumpMode;
+        set
+        {
+            if (_calendarJumpMode == value) return;
+
+            _calendarJumpMode = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(CalendarJumpHint));
+        }
+    }
+
+    public string CalendarJumpHint =>
+        CalendarJumpModes[Math.Clamp(_calendarJumpMode, 0, CalendarJumpModes.Count - 1)].Hint;
+
+    public bool CanGoPreviousCalendarBlock => CalendarBlock.FirstYear > Shmita.OldestYear;
+
+    public bool CanGoNextCalendarBlock => CalendarBlock.FirstYear + JubileeBlock.YearsPerBlock <= Shmita.NewestYear;
+
+    public string CalendarJumpText
+    {
+        get => _calendarJumpText;
+        set
+        {
+            if (_calendarJumpText == value) return;
+            _calendarJumpText = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>頂列的「曆法」：開的時候直接停在今年那一框，不然每次都要自己找。</summary>
+    public void OpenCalendar()
+    {
+        CloseIndex();
+        CloseSearch();
+        CloseMarkPanel();
+
+        // 今年本來就有磚紅框，不用再標跳轉目標（兩個框疊在一起只會讓人分不清）。
+        _calendarTargetYear = 0;
+        ShowCalendarBlock(CalendarTodayYear);
+        IsCalendarOpen = true;
+    }
+
+    public void CloseCalendar()
+    {
+        IsCalendarOpen = false;
+    }
+
+    public void ShowCalendarBlock(int hebrewYear) =>
+        CalendarBlock = JubileeBlock.Containing(
+            Math.Clamp(hebrewYear, Shmita.OldestYear, Shmita.NewestYear));
+
+    public void PreviousCalendarBlock()
+    {
+        if (!CanGoPreviousCalendarBlock) return;
+
+        SetCalendarTarget(0);
+        ShowCalendarBlock(CalendarBlock.FirstYear - JubileeBlock.YearsPerBlock);
+    }
+
+    public void NextCalendarBlock()
+    {
+        if (!CanGoNextCalendarBlock) return;
+
+        SetCalendarTarget(0);
+        ShowCalendarBlock(CalendarBlock.FirstYear + JubileeBlock.YearsPerBlock);
+    }
+
+    /// <summary>
+    /// 照下拉選的目標型別，把輸入的數字換成希伯來年：希伯來年、西元、西元前、
+    /// 安息年週期（第 n 輪）、禧年框（第 n 框）。超出範圍就留在原地。
+    /// </summary>
+    public void JumpToCalendarYear()
+    {
+        if (!int.TryParse(CalendarJumpText.Trim(), out var number) || number < 1) return;
+
+        long year;
+        switch (CalendarJumpMode)
+        {
+            case 1:
+                if (number > GregorianDate.MaxYear) return;
+                year = HebrewYearOfGregorian(number);
+                break;
+
+            case 2:
+            {
+                var astronomical = 1 - number;
+                if (astronomical < GregorianDate.MinYear) return;
+
+                year = HebrewYearOfGregorian(astronomical);
+                break;
+            }
+
+            case 3:
+                year = (long)(number - 1) * Shmita.CycleLength + 1;
+                break;
+
+            case 4:
+                year = (long)(number - 1) * JubileeBlock.YearsPerBlock + 1;
+                break;
+
+            default:
+                year = number;
+                break;
+        }
+
+        if (year < Shmita.OldestYear || year > Shmita.NewestYear) return;
+
+        SetCalendarTarget((int)year);
+    }
+
+    static int HebrewYearOfGregorian(int gregorianYear) =>
+        HebrewCalendarMath.YearOf(new GregorianDate(gregorianYear, 12, 31));
+
+    /// <summary>回到今年：今年自己就有磚紅框，不需要再加跳轉目標。</summary>
+    public void GoToCurrentCalendarYear()
+    {
+        _calendarTargetYear = 0;
+        ShowCalendarBlock(CalendarTodayYear);
+    }
+
+    /// <summary>指定要標出來的年，並換到它所在的那一框。</summary>
+    void SetCalendarTarget(int hebrewYear)
+    {
+        _calendarTargetYear = hebrewYear;
+
+        if (hebrewYear > 0) ShowCalendarBlock(hebrewYear);
+        else InvalidateCalendarRows();
+    }
+
+    private int _calendarSelectedYear;
+
+    /// <summary>小卡要列出的節期；還沒選過就是空的。</summary>
+    public IReadOnlyList<CalendarFeastItem> CalendarFeasts { get; private set; } = [];
+
+    /// <summary>小卡上半部列出那一年的人物事件；同一個人的事件放在同一組。</summary>
+    public IReadOnlyList<CalendarPersonGroup> CalendarPeople { get; private set; } = [];
+
+    public bool CalendarHasPeople => CalendarPeople.Count > 0;
+
+    /// <summary>人物卡裡的自訂人物；同一人只列一次，用不同顏色。</summary>
+    public IReadOnlyList<CalendarCustomPersonItem> CalendarCustomPeople { get; private set; } = [];
+
+    public bool CalendarHasCustomPeople => CalendarCustomPeople.Count > 0;
+
+    /// <summary>事件卡的那一年：聖經大事＋世界歷史，不按人物分組。</summary>
+    public IReadOnlyList<CalendarEventItem> CalendarEvents { get; private set; } = [];
+
+    public bool CalendarHasEvents => CalendarEvents.Count > 0;
+
+    /// <summary>目前小卡選到哪一年；點同一個人物名／事件數時用來判斷要不要收起。</summary>
+    public int CalendarSelectedYear => _calendarSelectedYear;
+
+    /// <summary>例如「5789 年節期」；人物改用另一張卡，不再混在同一個小卡裡。</summary>
+    public string CalendarFeastTitle => _calendarSelectedYear == 0
+        ? string.Empty
+        : $"{_calendarSelectedYear} 年節期";
+
+    /// <summary>人物卡標題，例如「2751 年・人物」。</summary>
+    public string CalendarPersonTitle => _calendarSelectedYear == 0
+        ? string.Empty
+        : $"{_calendarSelectedYear} 年・人物";
+
+    /// <summary>事件卡標題，例如「1656 年・事件」。</summary>
+    public string CalendarEventTitle => _calendarSelectedYear == 0
+        ? string.Empty
+        : $"{_calendarSelectedYear} 年・事件";
+
+    /// <summary>那一年對照的西元月份範圍，例如「2028/9–2029/9」。</summary>
+    public string CalendarFeastRangeText => _calendarSelectedYear == 0
+        ? string.Empty
+        : GregorianDate.FormatMonthRange(
+            HebrewCalendarMath.StartOfYear(_calendarSelectedYear),
+            HebrewCalendarMath.EndOfYear(_calendarSelectedYear));
+
+    /// <summary>
+    /// 選某一年：準備小卡的節期清單，並在那一格左側加磚紅細條。
+    /// 開著卡時滑過就換，所以不動跳轉目標，也不重建整個表格。
+    /// </summary>
+    public void SelectCalendarYear(int hebrewYear)
+    {
+        if (hebrewYear < Shmita.OldestYear || hebrewYear > Shmita.NewestYear) return;
+        if (hebrewYear == _calendarSelectedYear) return;
+
+        SetFeastYearMarker(_calendarSelectedYear, false);
+        _calendarSelectedYear = hebrewYear;
+        SetFeastYearMarker(hebrewYear, true);
+
+        CalendarFeasts =
+        [
+            .. Feasts.ForYear(hebrewYear).Select(feast => new CalendarFeastItem(
+                feast.Name,
+                FeastDateText(feast),
+                feast.Category == FeastCategory.Biblical
+                    ? feast.Reference
+                    : $"{feast.Reference}（拉比節期）",
+                feast.Category == FeastCategory.Biblical)),
+        ];
+        CalendarPeople = GroupPeopleInYear(PeopleInYear(hebrewYear));
+        CalendarCustomPeople = [
+            .. CustomPeopleInYear(hebrewYear)
+                .GroupBy(item => item.Name)
+                .Select(group => group.First())
+                .OrderBy(item => item.Name, StringComparer.Ordinal),
+        ];
+        CalendarEvents = BuildCalendarEvents(hebrewYear);
+
+        OnPropertyChanged(nameof(CalendarFeasts));
+        OnPropertyChanged(nameof(CalendarPeople));
+        OnPropertyChanged(nameof(CalendarHasPeople));
+        OnPropertyChanged(nameof(CalendarCustomPeople));
+        OnPropertyChanged(nameof(CalendarHasCustomPeople));
+        OnPropertyChanged(nameof(CalendarEvents));
+        OnPropertyChanged(nameof(CalendarHasEvents));
+        OnPropertyChanged(nameof(CalendarSelectedYear));
+        OnPropertyChanged(nameof(CalendarFeastTitle));
+        OnPropertyChanged(nameof(CalendarPersonTitle));
+        OnPropertyChanged(nameof(CalendarEventTitle));
+        OnPropertyChanged(nameof(CalendarFeastRangeText));
+    }
+
+    /// <summary>收起小卡：清掉節期清單，格子左側的細條也一起收。</summary>
+    public void ClearCalendarFeasts()
+    {
+        if (_calendarSelectedYear == 0) return;
+
+        SetFeastYearMarker(_calendarSelectedYear, false);
+        _calendarSelectedYear = 0;
+        CalendarFeasts = [];
+        CalendarPeople = [];
+        CalendarCustomPeople = [];
+        CalendarEvents = [];
+
+        OnPropertyChanged(nameof(CalendarFeasts));
+        OnPropertyChanged(nameof(CalendarPeople));
+        OnPropertyChanged(nameof(CalendarHasPeople));
+        OnPropertyChanged(nameof(CalendarCustomPeople));
+        OnPropertyChanged(nameof(CalendarHasCustomPeople));
+        OnPropertyChanged(nameof(CalendarEvents));
+        OnPropertyChanged(nameof(CalendarHasEvents));
+        OnPropertyChanged(nameof(CalendarSelectedYear));
+        OnPropertyChanged(nameof(CalendarFeastTitle));
+        OnPropertyChanged(nameof(CalendarPersonTitle));
+        OnPropertyChanged(nameof(CalendarEventTitle));
+        OnPropertyChanged(nameof(CalendarFeastRangeText));
+    }
+
+    /// <summary>只改那一格的通知屬性；不重建表格，滑鼠底下的格子才不會被換掉。</summary>
+    void SetFeastYearMarker(int hebrewYear, bool value)
+    {
+        if (hebrewYear <= 0 || _calendarRows is null) return;
+
+        foreach (var cell in _calendarRows.SelectMany(row => row.Cells))
+        {
+            if (cell.Number != hebrewYear) continue;
+
+            cell.IsFeastYear = value;
+            return;
+        }
+    }
+
+    /// <summary>「2027/4/21」或「2027/4/12–18」；跨西元年時補上年。西元前的年號用「西元前 3761」。</summary>
+    static string FeastDateText(FeastOccurrence feast)
+    {
+        var start = $"{YearText(feast.StartsOn)}/{feast.StartsOn.Month}/{feast.StartsOn.Day}";
+        if (feast.LengthInDays == 1) return start;
+
+        var end = feast.EndsOn.Year == feast.StartsOn.Year
+            ? $"{feast.EndsOn.Month}/{feast.EndsOn.Day}"
+            : $"{YearText(feast.EndsOn)}/{feast.EndsOn.Month}/{feast.EndsOn.Day}";
+
+        return $"{start}–{end}";
+    }
+
+    /// <summary>西元後只寫數字（小卡上方已有年份範圍），西元前才加上「西元前」。</summary>
+    static string YearText(GregorianDate date) => date.Year >= 1 ? date.Year.ToString() : date.YearDisplay;
+
+    /// <summary>今年（西元）落在哪個希伯來年；畫面上標出「你在這裡」。</summary>
+    static int CalendarTodayYear => Shmita.YearOf(DateOnly.FromDateTime(DateTime.Today));
+
+    static string RowLabel(IReadOnlyList<HebrewYear> row) =>
+        row.Count == 1 ? row[0].Number.ToString() : $"{row[0].Number}–{row[^1].Number}";
+
+    // ── 人物年表（曆法內查詢） ───────────────────────────────
+
+    private bool _isPersonLookupOpen;
+    private string _personQuery = string.Empty;
+    private string _selectedPersonPeriod = "全部";
+    private bool _isPersonLifeFormOpen;
+    private PersonLife? _editingPersonLife;
+
+    /// <summary>修改人物時，表單下半部列出這個人自己的事件；清單不再逐筆放按鈕。</summary>
+    private IReadOnlyList<PersonEvent> _personLifeEvents = [];
+    private string _personLifeName = string.Empty;
+    private string _personLifeAlias = string.Empty;
+    private string _personLifePeriod = "族長";
+    private string _personLifeBirth = string.Empty;
+    private string _personLifeDeath = string.Empty;
+    private string _personLifeAge = string.Empty;
+    private string _personLifeReference = string.Empty;
+    private string _personLifeNote = string.Empty;
+    private string _personLifeFormError = string.Empty;
+    private IReadOnlyList<PersonLife> _personList = [];
+    private IReadOnlyList<PersonLifeRow> _personRows = [];
+    private IReadOnlyList<SacredEvent> _personEventList = [];
+    private IReadOnlyList<WorldEvent> _worldHistoryList = [];
+    private bool _isWorldEventFormOpen;
+    private WorldEvent? _editingWorldEvent;
+    private string _worldEventTitle = string.Empty;
+    private string _worldEventCategory = "現代";
+    private string _worldEventYear = string.Empty;
+    private string _worldEventNote = string.Empty;
+    private string _worldEventFormError = string.Empty;
+    private bool _isSacredEventFormOpen;
+    private PersonEvent? _editingPersonalEventItem;
+    private SacredEvent? _editingSacredEvent;
+    private bool _editingPersonalEvent;
+    private string _sacredEventPerson = string.Empty;
+    private string _sacredEventPeriod = "族長";
+    private string _sacredEventTitle = string.Empty;
+    private string _sacredEventYear = string.Empty;
+    private string _sacredEventBasis = "經文直述";
+    private string _sacredEventReference = string.Empty;
+    private string _sacredEventNote = string.Empty;
+    private string _sacredEventFormError = string.Empty;
+    private IReadOnlyList<CustomPerson> _customPeople = [];
+    private IReadOnlyList<CustomPersonEvent> _customPersonEvents = [];
+    private IReadOnlyList<CalendarCustomPersonItem> _calendarCustomPeople = [];
+    private bool _isCustomPersonEventFormOpen;
+    private CustomPersonEvent? _editingCustomPersonEvent;
+    private string _customPersonEventPerson = string.Empty;
+    private string _customPersonEventTitle = string.Empty;
+    private DateTime? _customPersonEventDateValue;
+    private string _customPersonEventDate = string.Empty;
+    private string _customPersonEventNote = string.Empty;
+    private IReadOnlyDictionary<int, IReadOnlyList<CalendarCustomPersonItem>> _customPeopleByYear =
+        new Dictionary<int, IReadOnlyList<CalendarCustomPersonItem>>();
+    private IReadOnlyList<CustomPerson> _customPersonList = [];
+    private CustomPerson? _editingCustomPerson;
+    private bool _isCustomPeopleView = true;
+    private bool _isCustomPersonFormOpen;
+    private string _customPersonName = string.Empty;
+    private string _customPersonBirthDate = string.Empty;
+    private string _customPersonDeathDate = string.Empty;
+    private string _customPersonNote = string.Empty;
+    private DateTime? _customPersonBirthValue;
+    private DateTime? _customPersonDeathValue;
+    private IReadOnlyList<CustomEvent> _customEventList = [];
+    private CustomEvent? _editingCustomEvent;
+    private bool _isCustomEventFormOpen;
+    private string _customEventTitle = string.Empty;
+    private string _customEventDate = string.Empty;
+    private DateTime? _customEventDateValue;
+    private string _customEventNote = string.Empty;
+    private string _customFormError = string.Empty;
+
+    /// <summary>
+    /// 人物清單只當曆法的查詢入口：選一筆事件就跳到那一年，
+    /// 年份本身由曆法格子與小卡呈現，不再另開一個面板。
+    /// </summary>
+    public bool IsPersonLookupOpen
+    {
+        get => _isPersonLookupOpen;
+        private set
+        {
+            if (_isPersonLookupOpen == value) return;
+            _isPersonLookupOpen = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(PersonLookupButtonText));
+            OnPropertyChanged(nameof(PersonLookupButtonTip));
+        }
+    }
+
+    public string PersonLookupButtonText => IsPersonLookupOpen ? "收起人物" : "人物";
+
+    public string PersonLookupButtonTip => IsPersonLookupOpen ? "收起人物清單" : "查找人物的生年、卒年與歷史事件";
+
+    /// <summary>人物抽屜目前顯示的內容；用同一個抽屜切換四種清單。</summary>
+    public bool IsPersonLivesOpen => _personPanelMode == PersonPanelMode.Lives;
+
+    public bool IsPersonChartOpen => _personPanelMode == PersonPanelMode.Chart;
+
+    public bool IsPersonEventsOpen => _personPanelMode == PersonPanelMode.Events;
+
+    public bool IsPersonHistoryOpen => _personPanelMode == PersonPanelMode.History;
+
+    public bool IsPersonCustomOpen => _personPanelMode == PersonPanelMode.Custom;
+
+    public string PersonPanelTitle => _personPanelMode switch
+    {
+        PersonPanelMode.Chart => "年代圖",
+        PersonPanelMode.Events => "聖經事件",
+        PersonPanelMode.History => "世界歷史",
+        PersonPanelMode.Custom => "自訂",
+        _ => "人物",
+    };
+
+    public string PersonChartButtonText => IsPersonChartOpen ? "回人物" : "年代圖";
+
+    public IReadOnlyList<string> PersonPeriods => _personPeriods;
+
+    public string PersonFilterLabel => _personPanelMode switch
+    {
+        PersonPanelMode.History => "分類",
+        PersonPanelMode.Custom => "範圍",
+        _ => "期別",
+    };
+
+    public string PersonSearchHint => _personPanelMode switch
+    {
+        PersonPanelMode.Events => "事件、期別、經文",
+        PersonPanelMode.History => "事件、分類、年份",
+        PersonPanelMode.Custom => "姓名、事件、日期",
+        _ => "人物、期別、經文",
+    };
+
+    public string PersonQuery
+    {
+        get => _personQuery;
+        set
+        {
+            if (_personQuery == value) return;
+            _personQuery = value;
+            OnPropertyChanged();
+            RefreshPersonList();
+        }
+    }
+
+    public string SelectedPersonPeriod
+    {
+        get => _selectedPersonPeriod;
+        set
+        {
+            var period = string.IsNullOrWhiteSpace(value) ? "全部" : value;
+            if (_selectedPersonPeriod == period) return;
+            _selectedPersonPeriod = period;
+            OnPropertyChanged();
+            RefreshPersonList();
+        }
+    }
+
+    public IReadOnlyList<PersonLife> PersonList => _personList;
+
+    /// <summary>人物清單用：生歿資料加上每個人的族長歷史事件。</summary>
+    public IReadOnlyList<PersonLifeRow> PersonRows => _personRows;
+
+    public IReadOnlyList<string> PersonLifePeriods => PersonLives.Periods;
+
+    public bool IsPersonLifeFormOpen
+    {
+        get => _isPersonLifeFormOpen;
+        private set
+        {
+            if (_isPersonLifeFormOpen == value) return;
+            _isPersonLifeFormOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>刪除前先確認；確認後才呼叫暫存的刪除動作。</summary>
+    private bool _isDeleteConfirmOpen;
+
+    private string _deleteConfirmMessage = string.Empty;
+
+    private Action? _pendingDelete;
+
+    public bool IsDeleteConfirmOpen
+    {
+        get => _isDeleteConfirmOpen;
+        private set
+        {
+            if (_isDeleteConfirmOpen == value) return;
+            _isDeleteConfirmOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string DeleteConfirmMessage
+    {
+        get => _deleteConfirmMessage;
+        private set
+        {
+            if (_deleteConfirmMessage == value) return;
+            _deleteConfirmMessage = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>要求刪除前先問一次。<paramref name="what"/> 是「自訂人物「陳乙樂」」這種說法。</summary>
+    public void AskDelete(string what, Action delete)
+    {
+        _pendingDelete = delete;
+        DeleteConfirmMessage = $"確定要刪除{what}嗎？刪除後無法復原。";
+        IsDeleteConfirmOpen = true;
+    }
+
+    public void ConfirmDelete()
+    {
+        var delete = _pendingDelete;
+        _pendingDelete = null;
+        IsDeleteConfirmOpen = false;
+        delete?.Invoke();
+    }
+
+    public void CancelDelete()
+    {
+        _pendingDelete = null;
+        IsDeleteConfirmOpen = false;
+        DeleteConfirmMessage = string.Empty;
+    }
+
+    public string PersonLifeFormTitle => _editingPersonLife is null ? "新增人物" : "修改人物";
+
+    public string PersonLifeName
+    {
+        get => _personLifeName;
+        set { if (_personLifeName == value) return; _personLifeName = value; OnPropertyChanged(); }
+    }
+
+    public string PersonLifeAlias
+    {
+        get => _personLifeAlias;
+        set { if (_personLifeAlias == value) return; _personLifeAlias = value; OnPropertyChanged(); }
+    }
+
+    public string PersonLifePeriod
+    {
+        get => _personLifePeriod;
+        set { if (_personLifePeriod == value) return; _personLifePeriod = value; OnPropertyChanged(); }
+    }
+
+    public string PersonLifeBirth
+    {
+        get => _personLifeBirth;
+        set { if (_personLifeBirth == value) return; _personLifeBirth = value; OnPropertyChanged(); }
+    }
+
+    public string PersonLifeDeath
+    {
+        get => _personLifeDeath;
+        set { if (_personLifeDeath == value) return; _personLifeDeath = value; OnPropertyChanged(); }
+    }
+
+    public string PersonLifeAge
+    {
+        get => _personLifeAge;
+        set { if (_personLifeAge == value) return; _personLifeAge = value; OnPropertyChanged(); }
+    }
+
+    public string PersonLifeReference
+    {
+        get => _personLifeReference;
+        set { if (_personLifeReference == value) return; _personLifeReference = value; OnPropertyChanged(); }
+    }
+
+    public string PersonLifeNote
+    {
+        get => _personLifeNote;
+        set { if (_personLifeNote == value) return; _personLifeNote = value; OnPropertyChanged(); }
+    }
+
+    public string PersonLifeFormError
+    {
+        get => _personLifeFormError;
+        private set
+        {
+            if (_personLifeFormError == value) return;
+            _personLifeFormError = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasPersonLifeFormError));
+        }
+    }
+
+    public bool HasPersonLifeFormError => _personLifeFormError.Length > 0;
+
+    /// <summary>修改人物時，這個人自己的事件（不含出生、去世）。</summary>
+    public IReadOnlyList<PersonEvent> PersonLifeEvents => _personLifeEvents;
+
+    public bool HasPersonLifeEvents => _personLifeEvents.Count > 0;
+
+    /// <summary>只有「修改人物」才在表單裡維護事件；新增人物時還沒有事件可列。</summary>
+    public bool CanEditPersonEvents => _editingPersonLife is not null;
+
+    void RefreshPersonLifeEvents()
+    {
+        _personLifeEvents = _editingPersonLife is null
+            ? []
+            :
+            [
+                .. _personEvents
+                    .Where(item => item.Person == _editingPersonLife.Person)
+                    .OrderBy(item => item.HebrewYear)
+                    .ThenBy(item => item.ReferenceOrder)
+                    .ThenBy(item => item.Event, StringComparer.Ordinal),
+            ];
+
+        OnPropertyChanged(nameof(PersonLifeEvents));
+        OnPropertyChanged(nameof(HasPersonLifeEvents));
+        OnPropertyChanged(nameof(CanEditPersonEvents));
+    }
+
+    public void BeginPersonLife()
+    {
+        _editingPersonLife = null;
+        PersonLifeName = string.Empty;
+        PersonLifeAlias = string.Empty;
+        PersonLifePeriod = "族長";
+        PersonLifeBirth = string.Empty;
+        PersonLifeDeath = string.Empty;
+        PersonLifeAge = string.Empty;
+        PersonLifeReference = string.Empty;
+        PersonLifeNote = string.Empty;
+        PersonLifeFormError = string.Empty;
+        RefreshPersonLifeEvents();
+        OnPropertyChanged(nameof(PersonLifeFormTitle));
+        IsPersonLifeFormOpen = true;
+    }
+
+    public void BeginEditPersonLife(PersonLife item)
+    {
+        _editingPersonLife = item;
+        PersonLifeName = item.Person;
+        PersonLifeAlias = item.Alias;
+        PersonLifePeriod = item.Period;
+        PersonLifeBirth = item.BirthYear?.ToString() ?? string.Empty;
+        PersonLifeDeath = item.DeathYear?.ToString() ?? string.Empty;
+        PersonLifeAge = item.Age?.ToString() ?? string.Empty;
+        PersonLifeReference = item.Reference;
+        PersonLifeNote = item.Note;
+        PersonLifeFormError = string.Empty;
+        RefreshPersonLifeEvents();
+        OnPropertyChanged(nameof(PersonLifeFormTitle));
+        IsPersonLifeFormOpen = true;
+    }
+
+    public void CancelPersonLife()
+    {
+        IsPersonLifeFormOpen = false;
+        PersonLifeFormError = string.Empty;
+        _editingPersonLife = null;
+        RefreshPersonLifeEvents();
+    }
+
+    public void SavePersonLife()
+    {
+        if (!PersonLives.TryCreate(
+                _personLifeName,
+                _personLifeAlias,
+                _personLifePeriod,
+                _personLifeBirth,
+                _personLifeDeath,
+                _personLifeAge,
+                _personLifeReference,
+                _personLifeNote,
+                _editingPersonLife?.Basis ?? PersonYearBasis.Derived,
+                out var item,
+                out var error))
+        {
+            PersonLifeFormError = error;
+            return;
+        }
+
+        var list = _personLives.ToList();
+        if (_editingPersonLife is null)
+        {
+            list.Add(item!);
+        }
+        else
+        {
+            var index = list.FindIndex(candidate => ReferenceEquals(candidate, _editingPersonLife));
+            if (index < 0) index = list.FindIndex(candidate => candidate == _editingPersonLife);
+            if (index < 0)
+            {
+                PersonLifeFormError = "找不到要修改的資料，請重新開啟。";
+                return;
+            }
+
+            list[index] = item!;
+        }
+
+        error = PersonLives.Save(_personDataFolder, list);
+        if (error.Length > 0)
+        {
+            PersonLifeFormError = error;
+            return;
+        }
+
+        _editingPersonLife = null;
+        IsPersonLifeFormOpen = false;
+        _personLives = PersonLives.Load(_personDataFolder);
+        RefreshPersonLifeEvents();
+        RefreshPersonList();
+    }
+
+    public void DeletePersonLife(PersonLife item)
+    {
+        var list = _personLives
+            .Where(candidate => !ReferenceEquals(candidate, item))
+            .ToList();
+        if (list.Count == _personLives.Count) return;
+
+        var error = PersonLives.Save(_personDataFolder, list);
+        if (error.Length > 0)
+        {
+            PersonLifeFormError = error;
+            return;
+        }
+
+        _personLives = PersonLives.Load(_personDataFolder);
+        RefreshPersonList();
+    }
+
+    public IReadOnlyList<SacredEvent> PersonEventList => _personEventList;
+
+    public IReadOnlyList<WorldEvent> WorldHistoryList => _worldHistoryList;
+
+    public IReadOnlyList<string> WorldHistoryCategories => WorldHistory.Categories;
+
+    public bool IsWorldEventFormOpen
+    {
+        get => _isWorldEventFormOpen;
+        private set
+        {
+            if (_isWorldEventFormOpen == value) return;
+            _isWorldEventFormOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string WorldEventFormTitle => _editingWorldEvent is null ? "新增世界歷史事件" : "修改世界歷史事件";
+
+    public string WorldEventTitle
+    {
+        get => _worldEventTitle;
+        set
+        {
+            if (_worldEventTitle == value) return;
+            _worldEventTitle = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string WorldEventCategory
+    {
+        get => _worldEventCategory;
+        set
+        {
+            if (_worldEventCategory == value) return;
+            _worldEventCategory = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string WorldEventYear
+    {
+        get => _worldEventYear;
+        set
+        {
+            if (_worldEventYear == value) return;
+            _worldEventYear = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string WorldEventNote
+    {
+        get => _worldEventNote;
+        set
+        {
+            if (_worldEventNote == value) return;
+            _worldEventNote = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string WorldEventFormError
+    {
+        get => _worldEventFormError;
+        private set
+        {
+            if (_worldEventFormError == value) return;
+            _worldEventFormError = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasWorldEventFormError));
+        }
+    }
+
+    public bool HasWorldEventFormError => _worldEventFormError.Length > 0;
+
+    public void BeginWorldEvent()
+    {
+        _editingWorldEvent = null;
+        WorldEventTitle = string.Empty;
+        WorldEventCategory = "現代";
+        WorldEventYear = string.Empty;
+        WorldEventNote = string.Empty;
+        WorldEventFormError = string.Empty;
+        IsWorldEventFormOpen = true;
+    }
+
+    public void BeginEditWorldEvent(WorldEvent item)
+    {
+        _editingWorldEvent = item;
+        WorldEventTitle = item.Event;
+        WorldEventCategory = item.Category;
+        WorldEventYear = item.YearText;
+        WorldEventNote = item.Note;
+        WorldEventFormError = string.Empty;
+        OnPropertyChanged(nameof(WorldEventFormTitle));
+        IsWorldEventFormOpen = true;
+    }
+
+    public void CancelWorldEvent()
+    {
+        IsWorldEventFormOpen = false;
+        WorldEventFormError = string.Empty;
+        _editingWorldEvent = null;
+    }
+
+    public void SaveWorldEvent()
+    {
+        if (!WorldHistory.TryCreate(
+                _worldEventTitle,
+                _worldEventCategory,
+                _worldEventYear,
+                _worldEventNote,
+                out var item,
+                out var error))
+        {
+            WorldEventFormError = error;
+            return;
+        }
+
+        var list = _worldHistory.ToList();
+        if (_editingWorldEvent is null)
+        {
+            list.Add(item!);
+        }
+        else
+        {
+            var index = list.FindIndex(candidate => ReferenceEquals(candidate, _editingWorldEvent));
+            if (index < 0) index = list.FindIndex(candidate => candidate == _editingWorldEvent);
+            if (index < 0)
+            {
+                WorldEventFormError = "找不到要修改的資料，請重新開啟。";
+                return;
+            }
+
+            list[index] = item!;
+        }
+
+        error = WorldHistory.Save(_personDataFolder, list);
+        if (error.Length > 0)
+        {
+            WorldEventFormError = error;
+            return;
+        }
+
+        _editingWorldEvent = null;
+        IsWorldEventFormOpen = false;
+        ReloadWorldHistory();
+    }
+
+    public void DeleteWorldEvent(WorldEvent item)
+    {
+        var list = _worldHistory.Where(candidate => !ReferenceEquals(candidate, item)).ToList();
+        if (list.Count == _worldHistory.Count) list = _worldHistory.Where(candidate => candidate != item).ToList();
+
+        var error = WorldHistory.Save(_personDataFolder, list);
+        if (error.Length > 0)
+        {
+            WorldEventFormError = error;
+            return;
+        }
+
+        ReloadWorldHistory();
+    }
+
+    void RebuildPersonEventMaps()
+    {
+        // 年格只放「由經文年數可推導」的事件；出埃及以後的絕對年先不標，
+        // 等決定要用哪套年表後再打開。
+        _personEventsByYear = _personEvents
+            .Where(PersonTimeline.HasScriptureDatableYear)
+            .GroupBy(item => item.HebrewYear)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<PersonEvent>)[
+                    .. group
+                        .OrderBy(item => item.GregorianYear)
+                        .ThenBy(item => item.ReferenceOrder)
+                        .ThenBy(item => item.Person, StringComparer.Ordinal)
+                        .ThenBy(item => item.Event, StringComparer.Ordinal)]);
+        _personalEventsByPerson = _personEvents
+            .Where(item => item.IsPersonal)
+            .GroupBy(item => item.Person)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<PersonEvent>)[
+                    .. group
+                        .OrderBy(item => item.HebrewYear)
+                        .ThenBy(item => item.ReferenceOrder)
+                        .ThenBy(item => item.Event, StringComparer.Ordinal)]);
+    }
+
+    /// <summary>聖經大事的年格對照：每一筆都依自己的希伯來年上曆法。</summary>
+    void RebuildSacredEventMaps()
+    {
+        _sacredEventsByYear = _sacredEvents
+            .GroupBy(item => item.HebrewYear)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<SacredEvent>)[
+                    .. group
+                        .OrderBy(item => item.ReferenceOrder)
+                        .ThenBy(item => item.Title, StringComparer.Ordinal)]);
+    }
+
+    void ReloadWorldHistory()
+    {
+        _worldHistory = WorldHistory.Load(_personDataFolder);
+        _worldHistoryByYear = _worldHistory
+            .GroupBy(item => item.HebrewYear)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<WorldEvent>)[.. group
+                    .OrderBy(item => item.GregorianYear)
+                    .ThenBy(item => item.Event, StringComparer.Ordinal)]);
+
+        InvalidateCalendarRows();
+        RefreshPersonList();
+    }
+
+    public bool IsSacredEventFormOpen
+    {
+        get => _isSacredEventFormOpen;
+        private set
+        {
+            if (_isSacredEventFormOpen == value) return;
+            _isSacredEventFormOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SacredEventFormTitle => _editingPersonalEvent
+        ? _editingPersonalEventItem is null ? "新增人物事件" : "修改人物事件"
+        : _editingSacredEvent is null ? "新增聖經事件" : "修改聖經事件";
+
+    /// <summary>這個表單現在編的是人物自己的事件（顯示人物欄）還是聖經大事（顯示期別、依據）。</summary>
+    public bool IsPersonalEventForm => _editingPersonalEvent;
+
+    public bool IsSacredEventFieldsVisible => !_editingPersonalEvent;
+
+    public IReadOnlyList<string> SacredEventPeriods => PersonTimeline.Periods;
+
+    public IReadOnlyList<string> SacredEventBases => SacredEvents.Bases;
+
+    public string SacredEventPerson
+    {
+        get => _sacredEventPerson;
+        set
+        {
+            if (_sacredEventPerson == value) return;
+            _sacredEventPerson = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SacredEventPeriod
+    {
+        get => _sacredEventPeriod;
+        set
+        {
+            if (_sacredEventPeriod == value) return;
+            _sacredEventPeriod = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SacredEventTitle
+    {
+        get => _sacredEventTitle;
+        set
+        {
+            if (_sacredEventTitle == value) return;
+            _sacredEventTitle = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SacredEventYear
+    {
+        get => _sacredEventYear;
+        set
+        {
+            if (_sacredEventYear == value) return;
+            _sacredEventYear = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SacredEventBasis
+    {
+        get => _sacredEventBasis;
+        set
+        {
+            if (_sacredEventBasis == value) return;
+            _sacredEventBasis = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SacredEventReference
+    {
+        get => _sacredEventReference;
+        set
+        {
+            if (_sacredEventReference == value) return;
+            _sacredEventReference = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SacredEventNote
+    {
+        get => _sacredEventNote;
+        set
+        {
+            if (_sacredEventNote == value) return;
+            _sacredEventNote = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SacredEventFormError
+    {
+        get => _sacredEventFormError;
+        private set
+        {
+            if (_sacredEventFormError == value) return;
+            _sacredEventFormError = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasSacredEventFormError));
+        }
+    }
+
+    public bool HasSacredEventFormError => _sacredEventFormError.Length > 0;
+
+    public void BeginSacredEvent()
+    {
+        _editingSacredEvent = null;
+        _editingPersonalEventItem = null;
+        _editingPersonalEvent = false;
+        SacredEventPerson = string.Empty;
+        SacredEventPeriod = "族長";
+        SacredEventTitle = string.Empty;
+        SacredEventYear = string.Empty;
+        SacredEventBasis = "經文直述";
+        SacredEventReference = string.Empty;
+        SacredEventNote = string.Empty;
+        SacredEventFormError = string.Empty;
+        OnPropertyChanged(nameof(SacredEventFormTitle));
+        OnPropertyChanged(nameof(IsPersonalEventForm));
+        OnPropertyChanged(nameof(IsSacredEventFieldsVisible));
+        IsSacredEventFormOpen = true;
+    }
+
+    public void BeginEditSacredEvent(SacredEvent item)
+    {
+        _editingSacredEvent = item;
+        _editingPersonalEventItem = null;
+        _editingPersonalEvent = false;
+        SacredEventPeriod = item.Period;
+        SacredEventTitle = item.Title;
+        SacredEventYear = item.HebrewYear.ToString();
+        SacredEventBasis = item.BasisText;
+        SacredEventReference = item.Reference;
+        SacredEventNote = item.Note;
+        SacredEventFormError = string.Empty;
+        OnPropertyChanged(nameof(SacredEventFormTitle));
+        OnPropertyChanged(nameof(IsPersonalEventForm));
+        OnPropertyChanged(nameof(IsSacredEventFieldsVisible));
+        IsSacredEventFormOpen = true;
+    }
+
+    /// <summary>從「修改人物」表單新增一筆這個人自己的事件；人物欄沿用表單上的姓名。</summary>
+    public void BeginAddPersonEvent()
+    {
+        _editingPersonalEventItem = null;
+        _editingSacredEvent = null;
+        _editingPersonalEvent = true;
+        SacredEventPerson = _personLifeName;
+        SacredEventTitle = string.Empty;
+        SacredEventYear = string.Empty;
+        SacredEventReference = string.Empty;
+        SacredEventNote = string.Empty;
+        SacredEventFormError = string.Empty;
+        OnPropertyChanged(nameof(SacredEventFormTitle));
+        OnPropertyChanged(nameof(IsPersonalEventForm));
+        OnPropertyChanged(nameof(IsSacredEventFieldsVisible));
+        IsSacredEventFormOpen = true;
+    }
+
+    public void BeginEditPersonalEvent(PersonEvent item)
+    {
+        _editingPersonalEventItem = item;
+        _editingSacredEvent = null;
+        _editingPersonalEvent = true;
+        SacredEventPerson = item.Person;
+        SacredEventTitle = item.Event;
+        SacredEventYear = item.HebrewYear.ToString();
+        SacredEventReference = item.Reference;
+        SacredEventNote = item.Note;
+        SacredEventFormError = string.Empty;
+        OnPropertyChanged(nameof(SacredEventFormTitle));
+        OnPropertyChanged(nameof(IsPersonalEventForm));
+        OnPropertyChanged(nameof(IsSacredEventFieldsVisible));
+        IsSacredEventFormOpen = true;
+    }
+
+    public void CancelSacredEvent()
+    {
+        IsSacredEventFormOpen = false;
+        SacredEventFormError = string.Empty;
+        _editingSacredEvent = null;
+        _editingPersonalEventItem = null;
+        _editingPersonalEvent = false;
+    }
+
+    public void SaveSacredEvent()
+    {
+        if (_editingPersonalEvent) SavePersonalEvent();
+        else SaveSacredEventItem();
+    }
+
+    /// <summary>人物自己的事件：改回人物年表；從人物表單新增時也走這裡。</summary>
+    void SavePersonalEvent()
+    {
+        if (string.IsNullOrWhiteSpace(_sacredEventTitle))
+        {
+            SacredEventFormError = "請填事件。";
+            return;
+        }
+
+        if (!int.TryParse(_sacredEventYear, out var hebrewYear) || hebrewYear < 1)
+        {
+            SacredEventFormError = "希伯來年請填正整數，例如 1656。";
+            return;
+        }
+
+        if (!BibleReference.TryParseMany(_sacredEventReference, out _))
+        {
+            SacredEventFormError = "經文請用「創 7:6」或「太 1:1；路 3:23」這種格式。";
+            return;
+        }
+
+        var list = _personEvents.ToList();
+
+        if (_editingPersonalEventItem is { } editing)
+        {
+            var item = editing with
+            {
+                Person = _sacredEventPerson.Trim(),
+                Event = _sacredEventTitle.Trim(),
+                HebrewYear = hebrewYear,
+                GregorianYear = hebrewYear - 3760,
+                Reference = _sacredEventReference.Trim(),
+                Note = _sacredEventNote.Trim(),
+            };
+
+            var index = list.FindIndex(candidate => ReferenceEquals(candidate, editing));
+            if (index < 0)
+            {
+                SacredEventFormError = "找不到要修改的資料，請重新開啟。";
+                return;
+            }
+
+            list[index] = item;
+        }
+        else
+        {
+            list.Add(new PersonEvent(
+                _sacredEventPerson.Trim(),
+                _personLifeAlias,
+                _personLifePeriod,
+                _sacredEventTitle.Trim(),
+                hebrewYear - 3760,
+                hebrewYear,
+                PersonYearBasis.Scripture,
+                _sacredEventReference.Trim(),
+                _sacredEventNote.Trim()));
+        }
+
+        var error = PersonTimeline.Save(_personDataFolder, list);
+        if (error.Length > 0)
+        {
+            SacredEventFormError = error;
+            return;
+        }
+
+        _editingPersonalEventItem = null;
+        _editingPersonalEvent = false;
+        IsSacredEventFormOpen = false;
+        _personEvents = PersonTimeline.Load(_personDataFolder);
+        RebuildPersonEventMaps();
+        InvalidateCalendarRows();
+        RefreshPersonLifeEvents();
+        RefreshPersonList();
+    }
+
+    /// <summary>聖經大事：存回自己的檔案，不再寫進人物年表。</summary>
+    void SaveSacredEventItem()
+    {
+        if (!SacredEvents.TryCreate(
+                _sacredEventTitle,
+                _sacredEventPeriod,
+                _sacredEventYear,
+                _sacredEventBasis,
+                _sacredEventReference,
+                _sacredEventNote,
+                out var item,
+                out var error))
+        {
+            SacredEventFormError = error;
+            return;
+        }
+
+        var list = _sacredEvents.ToList();
+        if (_editingSacredEvent is null)
+        {
+            list.Add(item!);
+        }
+        else
+        {
+            var index = list.FindIndex(candidate => ReferenceEquals(candidate, _editingSacredEvent));
+            if (index < 0) index = list.FindIndex(candidate => candidate == _editingSacredEvent);
+            if (index < 0)
+            {
+                SacredEventFormError = "找不到要修改的資料，請重新開啟。";
+                return;
+            }
+
+            list[index] = item!;
+        }
+
+        error = SacredEvents.Save(_personDataFolder, list);
+        if (error.Length > 0)
+        {
+            SacredEventFormError = error;
+            return;
+        }
+
+        _editingSacredEvent = null;
+        IsSacredEventFormOpen = false;
+        _sacredEvents = SacredEvents.Load(_personDataFolder);
+        RebuildSacredEventMaps();
+        InvalidateCalendarRows();
+        RefreshPersonList();
+    }
+
+    public void DeleteSacredEvent(SacredEvent item)
+    {
+        var list = _sacredEvents
+            .Where(candidate => !ReferenceEquals(candidate, item))
+            .ToList();
+        if (list.Count == _sacredEvents.Count) return;
+
+        var error = SacredEvents.Save(_personDataFolder, list);
+        if (error.Length > 0)
+        {
+            SacredEventFormError = error;
+            return;
+        }
+
+        _sacredEvents = SacredEvents.Load(_personDataFolder);
+        RebuildSacredEventMaps();
+        InvalidateCalendarRows();
+        RefreshPersonList();
+    }
+
+    public void DeletePersonEvent(PersonEvent item)
+    {
+        var list = _personEvents
+            .Where(candidate => !ReferenceEquals(candidate, item))
+            .ToList();
+        if (list.Count == _personEvents.Count) return;
+
+        var error = PersonTimeline.Save(_personDataFolder, list);
+        if (error.Length > 0)
+        {
+            SacredEventFormError = error;
+            return;
+        }
+
+        _personEvents = PersonTimeline.Load(_personDataFolder);
+        RebuildPersonEventMaps();
+        InvalidateCalendarRows();
+        RefreshPersonLifeEvents();
+        RefreshPersonList();
+    }
+
+    public IReadOnlyList<CustomPerson> CustomPersonList => _customPersonList;
+
+    public IReadOnlyList<CustomEvent> CustomEventList => _customEventList;
+
+    public bool IsCustomPeopleView => _isCustomPeopleView;
+
+    public bool IsCustomEventsView => !_isCustomPeopleView;
+
+    public bool IsCustomPersonFormOpen
+    {
+        get => _isCustomPersonFormOpen;
+        private set
+        {
+            if (_isCustomPersonFormOpen == value) return;
+            _isCustomPersonFormOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool IsCustomEventFormOpen
+    {
+        get => _isCustomEventFormOpen;
+        private set
+        {
+            if (_isCustomEventFormOpen == value) return;
+            _isCustomEventFormOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomPersonFormTitle => _editingCustomPerson is null ? "新增人物" : "修改人物";
+
+    public bool IsCustomPersonEventFormOpen
+    {
+        get => _isCustomPersonEventFormOpen;
+        private set
+        {
+            if (_isCustomPersonEventFormOpen == value) return;
+            _isCustomPersonEventFormOpen = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomPersonEventFormTitle =>
+        _editingCustomPersonEvent is null ? "新增人物事件" : "修改人物事件";
+
+    public string CustomPersonEventPerson
+    {
+        get => _customPersonEventPerson;
+        set
+        {
+            if (_customPersonEventPerson == value) return;
+            _customPersonEventPerson = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomPersonEventTitle
+    {
+        get => _customPersonEventTitle;
+        set
+        {
+            if (_customPersonEventTitle == value) return;
+            _customPersonEventTitle = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public DateTime? CustomPersonEventDateValue
+    {
+        get => _customPersonEventDateValue;
+        set
+        {
+            if (_customPersonEventDateValue == value) return;
+            _customPersonEventDateValue = value;
+            _customPersonEventDate = value?.ToString("yyyy/M/d") ?? string.Empty;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomPersonEventNote
+    {
+        get => _customPersonEventNote;
+        set
+        {
+            if (_customPersonEventNote == value) return;
+            _customPersonEventNote = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomEventFormTitle => _editingCustomEvent is null ? "新增自訂事件" : "修改自訂事件";
+
+    public string CustomPersonName
+    {
+        get => _customPersonName;
+        set
+        {
+            if (_customPersonName == value) return;
+            _customPersonName = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomPersonNote
+    {
+        get => _customPersonNote;
+        set
+        {
+            if (_customPersonNote == value) return;
+            _customPersonNote = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public DateTime? CustomPersonBirthValue
+    {
+        get => _customPersonBirthValue;
+        set
+        {
+            if (_customPersonBirthValue == value) return;
+            _customPersonBirthValue = value;
+            _customPersonBirthDate = value?.ToString("yyyy/M/d") ?? string.Empty;
+            OnPropertyChanged();
+        }
+    }
+
+    public DateTime? CustomPersonDeathValue
+    {
+        get => _customPersonDeathValue;
+        set
+        {
+            if (_customPersonDeathValue == value) return;
+            _customPersonDeathValue = value;
+            _customPersonDeathDate = value?.ToString("yyyy/M/d") ?? string.Empty;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomEventTitle
+    {
+        get => _customEventTitle;
+        set
+        {
+            if (_customEventTitle == value) return;
+            _customEventTitle = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public DateTime? CustomEventDateValue
+    {
+        get => _customEventDateValue;
+        set
+        {
+            if (_customEventDateValue == value) return;
+            _customEventDateValue = value;
+            _customEventDate = value?.ToString("yyyy/M/d") ?? string.Empty;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomEventNote
+    {
+        get => _customEventNote;
+        set
+        {
+            if (_customEventNote == value) return;
+            _customEventNote = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string CustomFormError
+    {
+        get => _customFormError;
+        private set
+        {
+            if (_customFormError == value) return;
+            _customFormError = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasCustomFormError));
+        }
+    }
+
+    public bool HasCustomFormError => CustomFormError.Length > 0;
+
+    /// <summary>「N 位・人物」；資料檔不在時直接說找不到，不要留一個空清單。</summary>
+    public string PersonListCountText => _personPanelMode switch
+    {
+        PersonPanelMode.Chart => $"{_personList.Count} 位・年代圖",
+        PersonPanelMode.Events => _sacredEvents.Count == 0
+            ? "找不到 data\\人物\\聖經事件.tsv"
+            : $"{_personEventList.Count} 筆・聖經事件",
+        PersonPanelMode.History => _worldHistory.Count == 0
+            ? "找不到 data\\人物\\世界歷史.tsv"
+            : $"{_worldHistoryList.Count} 筆・世界歷史",
+        PersonPanelMode.Custom => _isCustomPeopleView
+            ? (_customPeople.Count == 0 ? "還沒有自訂人物" : $"{_customPersonList.Count} 位・自訂人物")
+            : (_customEvents.Count == 0 ? "還沒有自訂事件" : $"{_customEventList.Count} 筆・自訂事件"),
+        _ => _personLives.Count == 0
+            ? "找不到 data\\人物\\生歿年表.tsv"
+            : $"{_personList.Count} 位・人物",
+    };
+
+    /// <summary>曆法工具列的「人物」：清單就在曆法裡，不需要離開表格。</summary>
+    public void OpenPersonLookup() => OpenPersonLives();
+
+    public void OpenPersonLives()
+    {
+        EnsurePersonLookupOpen();
+        SetPersonMode(PersonPanelMode.Lives, _selectedPersonPeriod);
+    }
+
+    /// <summary>
+    /// 切換成年代圖。第一次打開時若還在「全部」，直接選太古，
+    /// 讓使用者一按就看到從亞當到挪亞的長條；之後仍可用期別下拉換範圍。
+    /// </summary>
+    public void OpenPersonChart()
+    {
+        EnsurePersonLookupOpen();
+        SetPersonMode(PersonPanelMode.Chart, _selectedPersonPeriod);
+    }
+
+    public void OpenPersonEvents()
+    {
+        EnsurePersonLookupOpen();
+        SetPersonMode(PersonPanelMode.Events);
+    }
+
+    public void OpenPersonHistory()
+    {
+        EnsurePersonLookupOpen();
+        SetPersonMode(PersonPanelMode.History);
+    }
+
+    public void OpenPersonCustom()
+    {
+        EnsurePersonLookupOpen();
+        SetPersonMode(PersonPanelMode.Custom);
+        OpenCustomPeople();
+    }
+
+    public void OpenCustomPeople()
+    {
+        _isCustomPeopleView = true;
+        OnPropertyChanged(nameof(IsCustomPeopleView));
+        OnPropertyChanged(nameof(IsCustomEventsView));
+        RefreshPersonList();
+    }
+
+    public void OpenCustomEvents()
+    {
+        _isCustomPeopleView = false;
+        OnPropertyChanged(nameof(IsCustomPeopleView));
+        OnPropertyChanged(nameof(IsCustomEventsView));
+        RefreshPersonList();
+    }
+
+    public void BeginCustomPerson()
+    {
+        _editingCustomPerson = null;
+        CustomPersonName = string.Empty;
+        CustomPersonBirthValue = null;
+        CustomPersonDeathValue = null;
+        CustomPersonNote = string.Empty;
+        CustomFormError = string.Empty;
+        IsCustomPersonFormOpen = true;
+        OnPropertyChanged(nameof(CustomPersonFormTitle));
+    }
+
+    public void BeginEditCustomPerson(CustomPerson? item)
+    {
+        if (item is null) return;
+
+        _editingCustomPerson = item;
+        CustomPersonName = item.Name;
+        CustomPersonBirthValue = ToDateTime(item.BirthDate);
+        CustomPersonDeathValue = ToDateTime(item.DeathDate);
+        CustomPersonNote = item.Note;
+        CustomFormError = string.Empty;
+        IsCustomPersonFormOpen = true;
+        OnPropertyChanged(nameof(CustomPersonFormTitle));
+    }
+
+    public void CancelCustomPerson()
+    {
+        IsCustomPersonFormOpen = false;
+        _editingCustomPerson = null;
+        CustomFormError = string.Empty;
+        OnPropertyChanged(nameof(CustomPersonFormTitle));
+    }
+
+    public bool SaveCustomPerson()
+    {
+        if (!CustomPeople.TryCreate(
+                CustomPersonName,
+                _customPersonBirthDate,
+                _customPersonDeathDate,
+                CustomPersonNote,
+                out var item,
+                out var error))
+        {
+            CustomFormError = error;
+            return false;
+        }
+
+        if (_editingCustomPerson is not null)
+        {
+            var updated = _customPeople
+                .Select(existing => ReferenceEquals(existing, _editingCustomPerson) ? item! : existing)
+                .ToList();
+            error = CustomPeople.Save(_personDataFolder, updated);
+        }
+        else
+        {
+            error = CustomPeople.Append(_personDataFolder, item!);
+        }
+
+        if (error.Length > 0)
+        {
+            CustomFormError = error;
+            return false;
+        }
+
+        _customPeople = CustomPeople.Load(_personDataFolder);
+        AttachCustomPersonEvents();
+        RebuildCustomPeopleByYear();
+        InvalidateCalendarRows();
+        _editingCustomPerson = null;
+        IsCustomPersonFormOpen = false;
+        CustomFormError = string.Empty;
+        OnPropertyChanged(nameof(CustomPersonFormTitle));
+        RefreshPersonList();
+        return true;
+    }
+
+    public void DeleteCustomPerson(CustomPerson? item)
+    {
+        if (item is null) return;
+
+        var remaining = _customPeople.Where(existing => !ReferenceEquals(existing, item)).ToList();
+        if (remaining.Count == _customPeople.Count) return;
+
+        var error = CustomPeople.Save(_personDataFolder, remaining);
+        if (error.Length > 0)
+        {
+            CustomFormError = error;
+            return;
+        }
+
+        _customPeople = remaining;
+        AttachCustomPersonEvents();
+        RebuildCustomPeopleByYear();
+        InvalidateCalendarRows();
+        RefreshPersonList();
+    }
+
+    /// <summary>自訂人物的生年或卒年跳到曆法。</summary>
+    public void ShowCustomPersonInCalendar(CustomPerson? item, bool birth)
+    {
+        if (item is null) return;
+
+        var year = birth ? item.BirthHebrewYear : item.DeathHebrewYear;
+        if (year is not { } hebrewYear) return;
+        if (!IsCalendarOpen) OpenCalendar();
+
+        var clamped = Math.Clamp(hebrewYear, Shmita.OldestYear, Shmita.NewestYear);
+        SetCalendarTarget(clamped);
+        SelectCalendarYear(clamped);
+    }
+
+    public void BeginCustomPersonEvent(CustomPerson? person)
+    {
+        if (person is null) return;
+
+        _editingCustomPersonEvent = null;
+        CustomPersonEventPerson = person.Name;
+        CustomPersonEventTitle = string.Empty;
+        CustomPersonEventDateValue = DateTime.Today;
+        CustomPersonEventNote = string.Empty;
+        CustomFormError = string.Empty;
+        IsCustomPersonEventFormOpen = true;
+        OnPropertyChanged(nameof(CustomPersonEventFormTitle));
+    }
+
+    public void BeginEditCustomPersonEvent(CustomPersonEvent? item)
+    {
+        if (item is null) return;
+
+        _editingCustomPersonEvent = item;
+        CustomPersonEventPerson = item.Person;
+        CustomPersonEventTitle = item.Title;
+        CustomPersonEventDateValue = new DateTime(item.Date.Year, item.Date.Month, item.Date.Day);
+        CustomPersonEventNote = item.Note;
+        CustomFormError = string.Empty;
+        IsCustomPersonEventFormOpen = true;
+        OnPropertyChanged(nameof(CustomPersonEventFormTitle));
+    }
+
+    public void CancelCustomPersonEvent()
+    {
+        IsCustomPersonEventFormOpen = false;
+        _editingCustomPersonEvent = null;
+        CustomFormError = string.Empty;
+        OnPropertyChanged(nameof(CustomPersonEventFormTitle));
+    }
+
+    /// <summary>儲存自訂人物事件；成功後重新接回人物清單與曆法人物卡。</summary>
+    public bool SaveCustomPersonEvent()
+    {
+        if (!CustomPersonEvents.TryCreate(
+                CustomPersonEventPerson,
+                CustomPersonEventTitle,
+                _customPersonEventDate,
+                CustomPersonEventNote,
+                out var item,
+                out var error))
+        {
+            CustomFormError = error;
+            return false;
+        }
+
+        if (_editingCustomPersonEvent is not null)
+        {
+            var updated = _customPersonEvents
+                .Select(existing => ReferenceEquals(existing, _editingCustomPersonEvent) ? item! : existing)
+                .ToList();
+            error = CustomPersonEvents.Save(_personDataFolder, updated);
+        }
+        else
+        {
+            error = CustomPersonEvents.Append(_personDataFolder, item!);
+        }
+
+        if (error.Length > 0)
+        {
+            CustomFormError = error;
+            return false;
+        }
+
+        ReloadCustomPersonEvents();
+        _editingCustomPersonEvent = null;
+        IsCustomPersonEventFormOpen = false;
+        CustomFormError = string.Empty;
+        OnPropertyChanged(nameof(CustomPersonEventFormTitle));
+        return true;
+    }
+
+    public void DeleteCustomPersonEvent(CustomPersonEvent? item)
+    {
+        if (item is null) return;
+
+        var remaining = _customPersonEvents
+            .Where(existing => !ReferenceEquals(existing, item))
+            .ToList();
+
+        if (remaining.Count == _customPersonEvents.Count) return;
+
+        var error = CustomPersonEvents.Save(_personDataFolder, remaining);
+        if (error.Length > 0)
+        {
+            CustomFormError = error;
+            return;
+        }
+
+        ReloadCustomPersonEvents();
+    }
+
+    /// <summary>自訂人物事件的日期跳到曆法。</summary>
+    public void ShowCustomPersonEventInCalendar(CustomPersonEvent? item)
+    {
+        if (item is null) return;
+        if (!IsCalendarOpen) OpenCalendar();
+
+        var year = Math.Clamp(item.HebrewYear, Shmita.OldestYear, Shmita.NewestYear);
+        SetCalendarTarget(year);
+        SelectCalendarYear(year);
+    }
+
+    void ReloadCustomPersonEvents()
+    {
+        _customPersonEvents = CustomPersonEvents.Load(_personDataFolder);
+        AttachCustomPersonEvents();
+        RebuildCustomPeopleByYear();
+        InvalidateCalendarRows();
+        RefreshPersonList();
+    }
+
+    public void BeginCustomEvent()
+    {
+        _editingCustomEvent = null;
+        CustomEventTitle = string.Empty;
+        CustomEventDateValue = DateTime.Today;
+        CustomEventNote = string.Empty;
+        CustomFormError = string.Empty;
+        IsCustomEventFormOpen = true;
+        OnPropertyChanged(nameof(CustomEventFormTitle));
+    }
+
+    public void BeginEditCustomEvent(CustomEvent? item)
+    {
+        if (item is null) return;
+
+        _editingCustomEvent = item;
+        CustomEventTitle = item.Title;
+        CustomEventDateValue = new DateTime(item.Date.Year, item.Date.Month, item.Date.Day);
+        CustomEventNote = item.Note;
+        CustomFormError = string.Empty;
+        IsCustomEventFormOpen = true;
+        OnPropertyChanged(nameof(CustomEventFormTitle));
+    }
+
+    public void CancelCustomEvent()
+    {
+        IsCustomEventFormOpen = false;
+        _editingCustomEvent = null;
+        CustomFormError = string.Empty;
+        OnPropertyChanged(nameof(CustomEventFormTitle));
+    }
+
+    /// <summary>儲存自訂事件；成功回 true，失敗把訊息留在表單上。</summary>
+    public bool SaveCustomEvent()
+    {
+        if (!CustomEvents.TryCreate(
+                CustomEventTitle,
+                _customEventDate,
+                CustomEventNote,
+                out var item,
+                out var error))
+        {
+            CustomFormError = error;
+            return false;
+        }
+
+        if (_editingCustomEvent is not null)
+        {
+            var updated = _customEvents
+                .Select(existing => ReferenceEquals(existing, _editingCustomEvent) ? item! : existing)
+                .ToList();
+            error = CustomEvents.Save(_personDataFolder, updated);
+        }
+        else
+        {
+            error = CustomEvents.Append(_personDataFolder, item!);
+        }
+
+        if (error.Length > 0)
+        {
+            CustomFormError = error;
+            return false;
+        }
+
+        _customEvents = CustomEvents.Load(_personDataFolder);
+        _editingCustomEvent = null;
+        IsCustomEventFormOpen = false;
+        CustomFormError = string.Empty;
+        OnPropertyChanged(nameof(CustomEventFormTitle));
+        InvalidateCalendarRows();
+        RefreshPersonList();
+        return true;
+    }
+
+    public void DeleteCustomEvent(CustomEvent? item)
+    {
+        if (item is null) return;
+
+        var remaining = _customEvents.Where(existing => !ReferenceEquals(existing, item)).ToList();
+        if (remaining.Count == _customEvents.Count) return;
+
+        var error = CustomEvents.Save(_personDataFolder, remaining);
+        if (error.Length > 0)
+        {
+            CustomFormError = error;
+            return;
+        }
+
+        _customEvents = remaining;
+        InvalidateCalendarRows();
+        RefreshPersonList();
+    }
+
+    /// <summary>自訂事件的日期跳到曆法換算出來的希伯來年。</summary>
+    public void ShowCustomEventInCalendar(CustomEvent? item)
+    {
+        if (item is null) return;
+        if (!IsCalendarOpen) OpenCalendar();
+
+        var year = Math.Clamp(item.HebrewYear, Shmita.OldestYear, Shmita.NewestYear);
+        SetCalendarTarget(year);
+        SelectCalendarYear(year);
+    }
+
+    static DateTime? ToDateTime(GregorianDate? date) =>
+        date is { } value ? new DateTime(value.Year, value.Month, value.Day) : null;
+
+    public void TogglePersonChart()
+    {
+        if (IsPersonChartOpen) ShowPersonLives();
+        else OpenPersonChart();
+    }
+
+    /// <summary>Esc 或「回生歿」：回到文字清單，抽屜本身不關。</summary>
+    public void ClosePersonChart() => ShowPersonLives();
+
+    public void ClosePersonLookup()
+    {
+        CancelDelete();
+
+        if (_personPanelMode != PersonPanelMode.Lives) SetPersonMode(PersonPanelMode.Lives);
+        IsPersonLookupOpen = false;
+    }
+
+    void EnsurePersonLookupOpen()
+    {
+        if (!IsCalendarOpen) OpenCalendar();
+        IsPersonLookupOpen = true;
+    }
+
+    void ShowPersonLives()
+    {
+        SetPersonMode(PersonPanelMode.Lives, _selectedPersonPeriod);
+    }
+
+    void SetPersonMode(PersonPanelMode mode, string? period = null)
+    {
+        CancelDelete();
+        _personPanelMode = mode;
+        IsCustomEventFormOpen = false;
+        IsCustomPersonFormOpen = false;
+        IsWorldEventFormOpen = false;
+        WorldEventFormError = string.Empty;
+        IsSacredEventFormOpen = false;
+        SacredEventFormError = string.Empty;
+        IsPersonLifeFormOpen = false;
+        PersonLifeFormError = string.Empty;
+        if (mode == PersonPanelMode.Custom) _isCustomPeopleView = true;
+        CustomFormError = string.Empty;
+        _personPeriods = mode switch
+        {
+            PersonPanelMode.Events => ["全部", .. SacredEvents.PeriodsIn(_sacredEvents)],
+            PersonPanelMode.History => ["全部", .. WorldHistory.CategoriesIn(_worldHistory)],
+            PersonPanelMode.Custom => ["全部"],
+            _ => ["全部", .. PersonLives.PeriodsIn(_personLives)],
+        };
+
+        var selected = period ?? _selectedPersonPeriod;
+        if (mode == PersonPanelMode.Chart && selected == "全部") selected = "太古";
+        if (!_personPeriods.Contains(selected)) selected = "全部";
+        _selectedPersonPeriod = selected;
+
+        OnPropertyChanged(nameof(IsPersonLivesOpen));
+        OnPropertyChanged(nameof(IsPersonChartOpen));
+        OnPropertyChanged(nameof(IsPersonEventsOpen));
+        OnPropertyChanged(nameof(IsPersonHistoryOpen));
+        OnPropertyChanged(nameof(IsPersonCustomOpen));
+        OnPropertyChanged(nameof(PersonPanelTitle));
+        OnPropertyChanged(nameof(PersonChartButtonText));
+        OnPropertyChanged(nameof(PersonPeriods));
+        OnPropertyChanged(nameof(SelectedPersonPeriod));
+        OnPropertyChanged(nameof(PersonFilterLabel));
+        OnPropertyChanged(nameof(PersonSearchHint));
+        RefreshPersonList();
+    }
+
+    /// <summary>依目前模式、期別／分類與搜尋字串重算清單。</summary>
+    void RefreshPersonList()
+    {
+        _personList = [];
+        _personRows = [];
+        _personEventList = [];
+        _worldHistoryList = [];
+        _customPersonList = [];
+        _customEventList = [];
+
+        switch (_personPanelMode)
+        {
+            case PersonPanelMode.Events:
+                _personEventList = SacredEvents.Filter(_sacredEvents, _selectedPersonPeriod, _personQuery);
+                break;
+
+            case PersonPanelMode.History:
+                _worldHistoryList = WorldHistory.Filter(_worldHistory, _selectedPersonPeriod, _personQuery);
+                break;
+
+            case PersonPanelMode.Custom when _isCustomPeopleView:
+                _customPersonList = string.IsNullOrWhiteSpace(_personQuery)
+                    ? _customPeople
+                    : [.. _customPeople.Where(item => item.Matches(_personQuery.Trim()))];
+                break;
+
+            case PersonPanelMode.Custom:
+                _customEventList = string.IsNullOrWhiteSpace(_personQuery)
+                    ? _customEvents
+                    : [.. _customEvents.Where(item => item.Matches(_personQuery.Trim()))];
+                break;
+
+            default:
+                _personList = PersonLives.Filter(_personLives, _selectedPersonPeriod, _personQuery);
+                _personRows =
+                [
+                    .. _personList.Select(life => new PersonLifeRow(
+                        life,
+                        _personalEventsByPerson.TryGetValue(life.Person, out var events) ? events : [])),
+                ];
+                break;
+        }
+
+
+        OnPropertyChanged(nameof(PersonList));
+        OnPropertyChanged(nameof(PersonRows));
+        OnPropertyChanged(nameof(PersonEventList));
+        OnPropertyChanged(nameof(WorldHistoryList));
+        OnPropertyChanged(nameof(CustomPersonList));
+        OnPropertyChanged(nameof(CustomEventList));
+        OnPropertyChanged(nameof(PersonListCountText));
+    }
+
+    /// <summary>事件清單「看那年」：收起清單，把曆法跳到事件所屬的希伯來年。</summary>
+    public void ShowPersonEventInCalendar(PersonEvent? item)
+    {
+        if (item is null) return;
+        if (!IsCalendarOpen) OpenCalendar();
+
+        var year = Math.Clamp(item.HebrewYear, Shmita.OldestYear, Shmita.NewestYear);
+        SetCalendarTarget(year);
+        SelectCalendarYear(year);
+    }
+
+    public void ShowWorldEventInCalendar(WorldEvent? item)
+    {
+        if (item is null) return;
+        if (!IsCalendarOpen) OpenCalendar();
+
+        var year = Math.Clamp(item.HebrewYear, Shmita.OldestYear, Shmita.NewestYear);
+        SetCalendarTarget(year);
+        SelectCalendarYear(year);
+    }
+
+    public void ShowSacredEventInCalendar(SacredEvent? item)
+    {
+        if (item is null) return;
+        if (!IsCalendarOpen) OpenCalendar();
+
+        var year = Math.Clamp(item.HebrewYear, Shmita.OldestYear, Shmita.NewestYear);
+        SetCalendarTarget(year);
+        SelectCalendarYear(year);
+    }
+
+    /// <summary>人物生年或卒年：跳到曆法的那一年。</summary>
+    public void ShowPersonLifeYearInCalendar(int hebrewYear)
+    {
+        if (!IsCalendarOpen) OpenCalendar();
+
+        var year = Math.Clamp(hebrewYear, Shmita.OldestYear, Shmita.NewestYear);
+        SetCalendarTarget(year);
+        SelectCalendarYear(year);
+    }
+
+    /// <summary>事件「讀經文」：帶出整章，再把捲軸移到事件的那一節。</summary>
+    public void ReadPersonEvent(PersonEvent? item)
+    {
+        if (item is null) return;
+        ReadScripture(item.Reference);
+    }
+
+    /// <summary>人物列的經文（通常是推算依據）也可點；只取第一個可解析的參照。</summary>
+    public void ReadScripture(string? referenceText)
+    {
+        if (!BibleReference.TryParseMany(referenceText, out var references) || references.Count == 0) return;
+        var reference = references[0];
+        CloseCalendar();
+
+        if (IsFreeCompare)
+        {
+            var shown = ColumnShowing(reference);
+            if (shown >= 0) ColumnVerseLocate?.Invoke(this, (shown, reference.FromVerse ?? 0));
+            else LoadIntoColumn(0, reference);
+            return;
+        }
+
+        RememberSpotBefore(0, reference.Book, reference.Chapter);
+        _book = reference.Book;
+        _chapter = reference.Chapter;
+        _fromVerse = null;
+        _toVerse = null;
+        PendingScrollVerses = [reference.FromVerse ?? 0];
+        Reload();
     }
 
     // ── 內部 ─────────────────────────────────────────────────
@@ -3572,4 +6440,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
 
     private void OnPropertyChanged([System.Runtime.CompilerServices.CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>人物抽屜的四種內容：生歿、年代圖、聖經事件、世界歷史。</summary>
+public enum PersonPanelMode
+{
+    Lives,
+    Chart,
+    Events,
+    History,
+    Custom,
 }

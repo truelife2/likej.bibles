@@ -77,6 +77,17 @@ public sealed record AppSettings
 
     public bool? Maximized { get; init; }
 
+    /// <summary>人物視窗上次的寬度；沒開過就沿用預設比例。</summary>
+    public double? PersonWindowWidth { get; init; }
+
+    /// <summary>人物視窗上次的高度。</summary>
+    public double? PersonWindowHeight { get; init; }
+
+    /// <summary>人物視窗上次的位置（螢幕座標）；沒開過就置中在主視窗。</summary>
+    public double? PersonWindowLeft { get; init; }
+
+    public double? PersonWindowTop { get; init; }
+
     /// <summary>經文標記：參照（例「創世記 1:3」）對應分類 1–20。</summary>
     public IReadOnlyList<MarkEntry>? Marks { get; init; }
 

@@ -1,12 +1,15 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using LikeJ.Bibles.App.Controls;
 using LikeJ.Bibles.App.Speech;
@@ -19,8 +22,54 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
 
+    /// <summary>人物與事件清單是獨立視窗；關掉視窗時把面板還回曆法圖層。</summary>
+    private Window? _personWindow;
+    private Panel? _personPanelHome;
+    private int _personPanelHomeIndex;
+    private Thickness _personPanelHomeMargin;
+    private HorizontalAlignment _personPanelHomeHorizontal;
+    private VerticalAlignment _personPanelHomeVertical;
+    private double _personPanelHomeWidth;
+    private Thickness _personPanelHomeBorder;
+    private Transform? _personPanelHomeTransform;
+    private Visibility _personPanelHomeResizeVisibility;
+    private Effect? _personPanelHomeEffect;
+    private CornerRadius _personPanelHomeCorner;
+    private int _personPanelHomeRow;
+    private Brush? _personPanelHomeBorderBrush;
+
     /// <summary>截圖模式只負責拍圖，不覆寫使用者真正的設定檔。</summary>
     private readonly bool _isScreenshot;
+
+    /// <summary>
+    /// 人物卡開著時，點年格只負責收起卡片；這一次的 MouseUp 不要讓年格再開節期卡。
+    /// 由 PreviewMouseUp 消費掉，避免「關人物卡順便跳成節期」。
+    /// </summary>
+    private bool _dismissingPersonCard;
+
+    /// <summary>事件卡開著時，點年格只負責收起卡片；這一次的 MouseUp 不要讓年格再開節期卡。</summary>
+    private bool _dismissingEventCard;
+
+    /// <summary>人物年表抽屜的拖曳狀態：記住按下時的滑鼠位置與面板位移。</summary>
+    private bool _personLookupDragging;
+    private Point _personLookupDragStartPoint;
+    private Point _personLookupDragOriginStart;
+    private double _personLookupDragTranslateXStart;
+    private double _personLookupDragTranslateYStart;
+
+    /// <summary>曆法小卡的拖曳狀態；按下先記錄，移動超過門檻才開始拖，避免吃掉連結點擊。</summary>
+    private FrameworkElement? _cardDragCandidate;
+    private FrameworkElement? _cardDragging;
+    private Point _cardDragStartPoint;
+    private Thickness _cardDragStartMargin;
+    private bool _personCardPinned;
+    private bool _eventCardPinned;
+
+    /// <summary>人物視窗上次的寬高；下次開啟沿用，截圖模式不寫。</summary>
+    private double? _personWindowWidth;
+    private double? _personWindowHeight;
+    private double? _personWindowLeft;
+    private double? _personWindowTop;
 
     public MainWindow()
     {
@@ -31,6 +80,10 @@ public partial class MainWindow : Window
         // 上次關閉時的視窗大小與位置；截圖、驗收仍可用環境變數覆寫。
         var saved = SettingsFile.Load(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SETTINGS"));
         ApplyGeometry(saved);
+        _personWindowWidth = saved.PersonWindowWidth;
+        _personWindowHeight = saved.PersonWindowHeight;
+        _personWindowLeft = saved.PersonWindowLeft;
+        _personWindowTop = saved.PersonWindowTop;
 
         if (int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_WIDTH"), out var width) && width >= 800)
             Width = width;
@@ -59,7 +112,7 @@ public partial class MainWindow : Window
             new ScrollChangedEventHandler((_, _) => RememberCurrentScrollSoon()));
 
         // 經文清單的捲軸在 ItemsControl 模板裡（虛擬化需要它直接包著 VirtualizingStackPanel），
-        // 所以等版面建立好再掛 ScrollChanged：管「▼ 還有下文」與記住位置。
+        // 所以等版面建立好再掛 ScrollChanged：記住看到哪一節。
         // 視窗大小或最大化狀態改變時，經文（尤其是多欄）要重新依新寬度排版；
         // 只靠 WPF 自己的無效化在「最大化 → 還原」這條路徑上會漏掉，行寬會停在舊值。
         SizeChanged += (_, _) => RefreshReadingLayout();
@@ -84,6 +137,221 @@ public partial class MainWindow : Window
         // LIKEJ_BIBLES_HIDE_LEVELS=3,5 只顯示其餘分類（預設全不勾＝全顯示，所以要把其餘的勾起來）。
         if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_MARK_PANEL") == "1")
             _viewModel.OpenMarkPanel();
+
+        // 設計審核截圖用：LIKEJ_BIBLES_CALENDAR=1 開曆法表；
+        // LIKEJ_BIBLES_CALENDAR_YEAR=5734 再跳到那一年所在的 49 年框；
+        // LIKEJ_BIBLES_CALENDAR_JUMP 走跟畫面同一套解析（西元2028、輪827、禧119）。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CALENDAR") == "1")
+        {
+            _viewModel.OpenCalendar();
+
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CALENDAR_YEAR") is { Length: > 0 } calendarYear)
+            {
+                _viewModel.CalendarJumpText = calendarYear;
+                _viewModel.JumpToCalendarYear();
+            }
+
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CALENDAR_JUMP") is { Length: > 0 } calendarJump)
+            {
+                if (int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CALENDAR_JUMP_MODE"), out var jumpMode))
+                    _viewModel.CalendarJumpMode = jumpMode;
+
+                _viewModel.CalendarJumpText = calendarJump;
+                _viewModel.JumpToCalendarYear();
+            }
+
+            // 設計審核截圖用：LIKEJ_BIBLES_CALENDAR_FEASTS=5789 打開那一年的節期小卡。
+            if (int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CALENDAR_FEASTS"), out var feastYear))
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _viewModel.SelectCalendarYear(feastYear);
+                    // 面板剛打開時表格的容器還沒產生，先跑一次版面才找得到那一格。
+                    UpdateLayout();
+                    if (FindCalendarCell(feastYear) is UIElement cell)
+                        ShowFeastCardFor((FrameworkElement)cell);
+
+                    // 再模擬滑到另一年：LIKEJ_BIBLES_CALENDAR_HOVER=5831 走跟滑鼠同一條路徑。
+                    if (int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CALENDAR_HOVER"), out var hoverYear)
+                        && FindCalendarCell(hoverYear) is UIElement hoverCell)
+                    {
+                        HoverCalendarCell((FrameworkElement)hoverCell);
+                    }
+                }), DispatcherPriority.Loaded);
+            }
+
+            // 設計審核截圖用：LIKEJ_BIBLES_PERSON_CARD=1656 直接開那一年的曆法人物卡。
+            if (int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_CARD"), out var personCardYear))
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _viewModel.SelectCalendarYear(personCardYear);
+                    UpdateLayout();
+                    if (FindCalendarCell(personCardYear) is UIElement cell)
+                        ShowPersonCardFor((FrameworkElement)cell);
+                }), DispatcherPriority.Loaded);
+            }
+
+            // 設計審核截圖用：LIKEJ_BIBLES_EVENT_CARD=1656 直接開那一年的曆法事件卡。
+            if (int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_EVENT_CARD"), out var eventCardYear))
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    _viewModel.SelectCalendarYear(eventCardYear);
+                    UpdateLayout();
+                    if (FindCalendarCell(eventCardYear) is UIElement cell)
+                        ShowEventCardFor((FrameworkElement)cell);
+                }), DispatcherPriority.Loaded);
+            }
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_CALENDAR_PERSONS=1 在曆法內開人物清單；
+        // LIKEJ_BIBLES_PERSON_PERIOD=王國、LIKEJ_BIBLES_PERSON_QUERY=耶路撒冷 先套篩選。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CALENDAR_PERSONS") == "1")
+        {
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_PERIOD") is { Length: > 0 } personPeriod)
+                _viewModel.SelectedPersonPeriod = personPeriod;
+
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_QUERY") is { Length: > 0 } personQuery)
+                _viewModel.PersonQuery = personQuery;
+
+            _viewModel.OpenPersonLookup();
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_PERSON_CHART=1 直接把人物抽屜切成年代圖。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_CHART") == "1")
+        {
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_PERIOD") is { Length: > 0 } chartPeriod)
+                _viewModel.SelectedPersonPeriod = chartPeriod;
+
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_QUERY") is { Length: > 0 } chartQuery)
+                _viewModel.PersonQuery = chartQuery;
+
+            _viewModel.TogglePersonChart();
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_PERSON_EVENTS=1／PERSON_HISTORY=1 切到事件或世界歷史。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_EVENTS") == "1")
+        {
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_QUERY") is { Length: > 0 } eventQuery)
+                _viewModel.PersonQuery = eventQuery;
+
+            _viewModel.OpenPersonEvents();
+        }
+
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_HISTORY") == "1")
+        {
+            _viewModel.OpenPersonHistory();
+
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_PERIOD") is { Length: > 0 } historyCategory)
+                _viewModel.SelectedPersonPeriod = historyCategory;
+
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_QUERY") is { Length: > 0 } historyQuery)
+                _viewModel.PersonQuery = historyQuery;
+        }
+
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_LIFE_FORM") == "1")
+        {
+            _viewModel.OpenPersonLives();
+            _viewModel.BeginPersonLife();
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_PERSON_LIFE_EDIT=挪亞 直接開那個人的修改表單（含事件清單）。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_LIFE_EDIT") is { Length: > 0 } editPerson)
+        {
+            _viewModel.OpenPersonLives();
+
+            if (_viewModel.PersonList.FirstOrDefault(item => item.Person == editPerson) is { } personLife)
+                _viewModel.BeginEditPersonLife(personLife);
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_PERSON_EVENT_EDIT=挪亞 直接開那個人的第一筆事件表單（人物欄唯讀）。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_EVENT_EDIT") is { Length: > 0 } eventPersonName)
+        {
+            _viewModel.OpenPersonLives();
+
+            if (_viewModel.PersonList.FirstOrDefault(item => item.Person == eventPersonName) is { } personLife)
+            {
+                _viewModel.BeginEditPersonLife(personLife);
+
+                if (_viewModel.PersonLifeEvents.FirstOrDefault() is { } personEvent)
+                    _viewModel.BeginEditPersonalEvent(personEvent);
+            }
+        }
+
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_WORLD_EVENT_FORM") == "1")
+        {
+            _viewModel.OpenPersonHistory();
+            _viewModel.BeginWorldEvent();
+        }
+
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SACRED_EVENT_FORM") == "1")
+        {
+            _viewModel.OpenPersonEvents();
+            _viewModel.BeginSacredEvent();
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_PERSON_CUSTOM=1 開自訂清單；CUSTOM_FORM=1 再打開新增表單。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_CUSTOM") == "1")
+        {
+            _viewModel.OpenPersonCustom();
+
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CUSTOM_EVENTS") == "1")
+                _viewModel.OpenCustomEvents();
+
+            if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CUSTOM_FORM") == "1")
+                _viewModel.BeginCustomPerson();
+            else if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CUSTOM_PERSON_EVENT") == "1"
+                && _viewModel.CustomPersonList.FirstOrDefault() is { } eventPerson)
+                _viewModel.BeginCustomPersonEvent(eventPerson);
+            else if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_CUSTOM_EDIT") == "1"
+                && _viewModel.CustomPersonList.FirstOrDefault() is { } customPerson)
+                _viewModel.BeginEditCustomPerson(customPerson);
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_DELETE_CONFIRM=1 直接開刪除確認浮層（自訂人物第一筆）。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_DELETE_CONFIRM") == "1")
+        {
+            _viewModel.OpenPersonCustom();
+
+            if (_viewModel.CustomPersonList.FirstOrDefault() is { } confirmPerson)
+                _viewModel.AskDelete($"自訂人物「{confirmPerson.Name}」", () => { });
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_PERSON_READ=關鍵字 直接讀事件表第一筆符合的經文，
+        // 驗證帶出整章後捲到該節。
+        if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_PERSON_READ") is { Length: > 0 } readQuery)
+        {
+            _viewModel.OpenPersonEvents();
+            Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    _viewModel.PersonQuery = readQuery;
+                    if (_viewModel.PersonEventList.FirstOrDefault() is { } readItem)
+                        _viewModel.ReadScripture(readItem.Reference);
+                }),
+                DispatcherPriority.Loaded);
+        }
+
+        // 設計審核截圖用：LIKEJ_BIBLES_COMPARE_FROM_COLUMN=2（1 起算）在畫面載好之後，
+        // 以第 2 欄的卷章開一個對照頁籤；LIKEJ_BIBLES_COMPARE_FROM_VERSE 可指定捲到第幾節。
+        if (int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_COMPARE_FROM_COLUMN"), out var compareFromColumn)
+            && compareFromColumn is >= 1 and <= 4)
+        {
+            Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    var verse = int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_COMPARE_FROM_VERSE"), out var shotVerse)
+                                && shotVerse > 0
+                        ? shotVerse
+                        : CaptureFreeAnchors() is { } anchors && anchors.TryGetValue(compareFromColumn - 1, out var anchor)
+                            ? anchor.Verse
+                            : 1;
+
+                    _viewModel.OpenCompareTabFromColumn(compareFromColumn - 1, verse);
+                }),
+                DispatcherPriority.Loaded);
+        }
 
         if (Environment.GetEnvironmentVariable("LIKEJ_BIBLES_HIDE_LEVELS") is { Length: > 0 } hiddenLevels)
         {
@@ -207,6 +475,1105 @@ public partial class MainWindow : Window
 
     private void OnCloseIndexClick(object sender, RoutedEventArgs e) => _viewModel.CloseIndex();
 
+    // ── 人物年表（曆法內查詢） ───────────────────────────────
+
+    private void OnCalendarPersonsClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.IsPersonLookupOpen)
+        {
+            ClosePersonWindow();
+            _viewModel.ClosePersonLookup();
+            return;
+        }
+
+        HideFeastCard();
+        HidePersonCard();
+        _viewModel.OpenPersonLookup();
+        EnsurePersonWindow();
+    }
+
+    private void OnClosePersonLookupClick(object sender, RoutedEventArgs e)
+    {
+        ClosePersonWindow();
+        _viewModel.ClosePersonLookup();
+    }
+
+    /// <summary>把人物面板搬進獨立視窗；截圖模式仍留在曆法圖層，RenderTargetBitmap 才拍得到。</summary>
+    void EnsurePersonWindow()
+    {
+        if (_isScreenshot || _personWindow is not null || PersonLookupPanel.Parent is not Panel home) return;
+
+        _personPanelHome = home;
+        _personPanelHomeIndex = home.Children.IndexOf(PersonLookupPanel);
+        _personPanelHomeMargin = PersonLookupPanel.Margin;
+        _personPanelHomeHorizontal = PersonLookupPanel.HorizontalAlignment;
+        _personPanelHomeVertical = PersonLookupPanel.VerticalAlignment;
+        _personPanelHomeWidth = PersonLookupPanel.Width;
+        _personPanelHomeBorder = PersonLookupPanel.BorderThickness;
+        _personPanelHomeTransform = PersonLookupPanel.RenderTransform;
+        _personPanelHomeResizeVisibility = PersonLookupResize.Visibility;
+        _personPanelHomeEffect = PersonLookupPanel.Effect;
+        _personPanelHomeCorner = PersonLookupPanel.CornerRadius;
+        _personPanelHomeRow = Grid.GetRow(PersonLookupPanel);
+        _personPanelHomeBorderBrush = PersonLookupPanel.BorderBrush;
+
+        home.Children.Remove(PersonLookupPanel);
+        Grid.SetRow(PersonLookupPanel, 0);
+        PersonLookupPanel.DataContext = _viewModel;
+        PersonLookupPanel.Width = double.NaN;
+        PersonLookupPanel.Height = double.NaN;
+        PersonLookupPanel.Margin = default;
+        PersonLookupPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
+        PersonLookupPanel.VerticalAlignment = VerticalAlignment.Stretch;
+        PersonLookupPanel.BorderThickness = new Thickness(1);
+        PersonLookupPanel.BorderBrush = TryFindResource("RuleBrush") as Brush ?? Brushes.Gray;
+        PersonLookupPanel.CornerRadius = new CornerRadius(0);
+        PersonLookupPanel.RenderTransform = Transform.Identity;
+        PersonLookupPanel.ClipToBounds = true;
+        // 視窗本身就是紙面：不要再做卡片陰影與圓角，否則視窗邊緣和面板邊框會變成「邊外有邊」。
+        PersonLookupPanel.Effect = null;
+        PersonLookupResize.Visibility = Visibility.Collapsed;
+
+        var host = new Grid();
+        host.Children.Add(PersonLookupPanel);
+
+        // 沿用上次拖出來的大小，但不要超過目前桌面。
+        var workArea = SystemParameters.WorkArea;
+        var personWidth = Math.Min(_personWindowWidth ?? Math.Max(760, Width * 0.62), workArea.Width);
+        var personHeight = Math.Min(_personWindowHeight ?? Math.Max(820, Height * 0.86), workArea.Height);
+
+        var window = new Window
+        {
+            Owner = this,
+            Title = "人物",
+            Width = personWidth,
+            Height = personHeight,
+            MinWidth = 460,
+            MinHeight = 420,
+            WindowStyle = WindowStyle.None,
+            // 透明視窗在 Windows 上沒有原生縮放邊框；改用 WindowChrome 保留系統的拖邊縮放。
+            AllowsTransparency = false,
+            Background = TryFindResource("PaperBrush") as Brush ?? Brushes.White,
+            ResizeMode = ResizeMode.CanResize,
+            ShowInTaskbar = false,
+            Content = host,
+        };
+
+        System.Windows.Shell.WindowChrome.SetWindowChrome(window, new System.Windows.Shell.WindowChrome
+        {
+            CaptionHeight = 0,
+            ResizeBorderThickness = new Thickness(8),
+            GlassFrameThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(0),
+            UseAeroCaptionButtons = false,
+        });
+        // 上次的位置若還看得到就由那裡開，否則置中在主視窗。
+        if (_personWindowLeft is { } savedLeft && _personWindowTop is { } savedTop
+            && IsVisibleOnScreen(savedLeft, savedTop, personWidth, personHeight))
+        {
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = savedLeft;
+            window.Top = savedTop;
+        }
+        else
+        {
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        }
+
+        window.SizeChanged += (_, _) =>
+        {
+            if (_isScreenshot) return;
+            if (window.ActualWidth >= window.MinWidth) _personWindowWidth = window.ActualWidth;
+            if (window.ActualHeight >= window.MinHeight) _personWindowHeight = window.ActualHeight;
+        };
+        window.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Escape) return;
+            args.Handled = true;
+
+            if (_viewModel.IsDeleteConfirmOpen)
+            {
+                _viewModel.CancelDelete();
+                return;
+            }
+
+            ClosePersonWindow();
+            _viewModel.ClosePersonLookup();
+        };
+        window.Closed += (_, _) =>
+        {
+            if (!ReferenceEquals(_personWindow, window)) return;
+            _personWindow = null;
+            RememberPersonWindowSize(window);
+            if (window.Content is Panel host) host.Children.Remove(PersonLookupPanel);
+            window.Content = null;
+            RestorePersonPanel();
+            _viewModel.ClosePersonLookup();
+        };
+
+        _personWindow = window;
+        window.Show();
+        window.Activate();
+    }
+
+    void ClosePersonWindow()
+    {
+        if (_personWindow is not { } window) return;
+
+        _personWindow = null;
+        RememberPersonWindowSize(window);
+        if (window.Content is Panel host) host.Children.Remove(PersonLookupPanel);
+        window.Content = null;
+        window.Close();
+        RestorePersonPanel();
+    }
+
+    /// <summary>記住使用者最後拖出的人物視窗大小與位置，下次開啟沿用。</summary>
+    void RememberPersonWindowSize(Window window)
+    {
+        if (_isScreenshot) return;
+
+        if (window.ActualWidth >= window.MinWidth) _personWindowWidth = window.ActualWidth;
+        if (window.ActualHeight >= window.MinHeight) _personWindowHeight = window.ActualHeight;
+        if (!double.IsNaN(window.Left)) _personWindowLeft = window.Left;
+        if (!double.IsNaN(window.Top)) _personWindowTop = window.Top;
+        SaveSettings();
+    }
+
+    /// <summary>存下來的位置至少還有一角在虛擬螢幕上才拿來用，免得拔掉外接螢幕後開在看不到的地方。</summary>
+    static bool IsVisibleOnScreen(double left, double top, double width, double height)
+    {
+        const double margin = 60;
+        var screenLeft = SystemParameters.VirtualScreenLeft;
+        var screenTop = SystemParameters.VirtualScreenTop;
+        var screenRight = screenLeft + SystemParameters.VirtualScreenWidth;
+        var screenBottom = screenTop + SystemParameters.VirtualScreenHeight;
+
+        return left + width > screenLeft + margin
+            && left < screenRight - margin
+            && top + height > screenTop + margin
+            && top < screenBottom - margin;
+    }
+
+    void RestorePersonPanel()
+    {
+        if (_personPanelHome is null) return;
+
+        PersonLookupPanel.DataContext = null;
+        PersonLookupPanel.Width = _personPanelHomeWidth;
+        PersonLookupPanel.Height = double.NaN;
+        PersonLookupPanel.Margin = _personPanelHomeMargin;
+        PersonLookupPanel.HorizontalAlignment = _personPanelHomeHorizontal;
+        PersonLookupPanel.VerticalAlignment = _personPanelHomeVertical;
+        PersonLookupPanel.BorderThickness = _personPanelHomeBorder;
+        PersonLookupPanel.BorderBrush = _personPanelHomeBorderBrush;
+        PersonLookupPanel.RenderTransform = _personPanelHomeTransform;
+        PersonLookupPanel.Effect = _personPanelHomeEffect;
+        PersonLookupPanel.CornerRadius = _personPanelHomeCorner;
+        Grid.SetRow(PersonLookupPanel, _personPanelHomeRow);
+        PersonLookupPanel.ClipToBounds = false;
+        PersonLookupResize.Visibility = _personPanelHomeResizeVisibility;
+
+        var home = _personPanelHome;
+        _personPanelHome = null;
+        var index = Math.Clamp(_personPanelHomeIndex, 0, home.Children.Count);
+        home.Children.Insert(index, PersonLookupPanel);
+    }
+
+    /// <summary>
+    /// 標題列的模式按鈕只切換清單內容，不負責關閉抽屜；
+    /// 關閉只能用「關閉」、Esc，或曆法工具列的「收起人物」。
+    /// </summary>
+    private void ShowPersonMode(Action open)
+    {
+        HideFeastCard();
+        open();
+        EnsurePersonWindow();
+    }
+
+    private void OnPersonLivesClick(object sender, RoutedEventArgs e) =>
+        ShowPersonMode(_viewModel.OpenPersonLives);
+
+    private void OnPersonChartClick(object sender, RoutedEventArgs e) =>
+        ShowPersonMode(_viewModel.OpenPersonChart);
+
+    private void OnPersonEventsClick(object sender, RoutedEventArgs e) =>
+        ShowPersonMode(_viewModel.OpenPersonEvents);
+
+    private void OnPersonHistoryClick(object sender, RoutedEventArgs e) =>
+        ShowPersonMode(_viewModel.OpenPersonHistory);
+
+    private void OnPersonCustomClick(object sender, RoutedEventArgs e) =>
+        ShowPersonMode(_viewModel.OpenPersonCustom);
+
+    private void OnCustomPeopleClick(object sender, RoutedEventArgs e) =>
+        _viewModel.OpenCustomPeople();
+
+    private void OnCustomEventsClick(object sender, RoutedEventArgs e) =>
+        _viewModel.OpenCustomEvents();
+
+    private void OnAddCustomPersonClick(object sender, RoutedEventArgs e) =>
+        _viewModel.BeginCustomPerson();
+
+    private void OnEditCustomPersonClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: CustomPerson item }) return;
+        _viewModel.BeginEditCustomPerson(item);
+    }
+
+    private void OnSaveCustomPersonClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SaveCustomPerson();
+
+    private void OnCancelCustomPersonClick(object sender, RoutedEventArgs e) =>
+        _viewModel.CancelCustomPerson();
+
+    private void OnDeleteCustomPersonClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: CustomPerson item }) return;
+        _viewModel.AskDelete($"自訂人物「{item.Name}」", () => _viewModel.DeleteCustomPerson(item));
+    }
+
+    private void OnCustomPersonBirthClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Hyperlink { Tag: CustomPerson item }) return;
+        HideFeastCard();
+        _viewModel.ShowCustomPersonInCalendar(item, birth: true);
+    }
+
+    private void OnCustomPersonDeathClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Hyperlink { Tag: CustomPerson item }) return;
+        HideFeastCard();
+        _viewModel.ShowCustomPersonInCalendar(item, birth: false);
+    }
+
+    private void OnAddCustomPersonEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: CustomPerson item }) return;
+        _viewModel.BeginCustomPersonEvent(item);
+    }
+
+    private void OnEditCustomPersonEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: CustomPersonEvent item }) return;
+        _viewModel.BeginEditCustomPersonEvent(item);
+    }
+
+    private void OnSaveCustomPersonEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SaveCustomPersonEvent();
+
+    private void OnCancelCustomPersonEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.CancelCustomPersonEvent();
+
+    private void OnDeleteCustomPersonEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: CustomPersonEvent item }) return;
+        _viewModel.AskDelete($"「{item.Person}」的事件「{item.Title}」", () => _viewModel.DeleteCustomPersonEvent(item));
+    }
+
+    private void OnCustomPersonEventYearClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Hyperlink { Tag: CustomPersonEvent item }) return;
+        HideFeastCard();
+        _viewModel.ShowCustomPersonEventInCalendar(item);
+    }
+
+    private void OnAddCustomEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.BeginCustomEvent();
+
+    private void OnEditCustomEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: CustomEvent item }) return;
+        _viewModel.BeginEditCustomEvent(item);
+    }
+
+    private void OnSaveCustomEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SaveCustomEvent();
+
+    private void OnCancelCustomEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.CancelCustomEvent();
+
+    private void OnCustomEventYearClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Hyperlink { Tag: CustomEvent item }) return;
+        HideFeastCard();
+        _viewModel.ShowCustomEventInCalendar(item);
+    }
+
+    private void OnDeleteCustomEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: CustomEvent item }) return;
+        _viewModel.AskDelete($"自訂事件「{item.Title}」", () => _viewModel.DeleteCustomEvent(item));
+    }
+
+    private void OnPersonEventReadClick(object sender, RoutedEventArgs e)
+    {
+        if (GetPersonEvent(sender) is not { } item) return;
+        HideFeastCard();
+        _viewModel.ReadPersonEvent(item);
+    }
+
+    /// <summary>事件年份做成連結：直接跳到曆法那一年，不再另外放「看那年」按鈕。</summary>
+    private void OnPersonEventYearClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Hyperlink link) return;
+
+        var item = link.Tag switch
+        {
+            PersonEventYearGroup group => group.Events.FirstOrDefault(),
+            PersonEvent single => single,
+            _ => null,
+        };
+
+        if (item is null) return;
+
+        HideFeastCard();
+        _viewModel.ShowPersonEventInCalendar(item);
+    }
+
+    /// <summary>聖經大事的年份連結：跳到曆法那一年。</summary>
+    private void OnSacredEventYearClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Hyperlink { Tag: SacredEvent item }) return;
+        HideFeastCard();
+        _viewModel.ShowSacredEventInCalendar(item);
+    }
+
+    /// <summary>人物生年、卒年各自可點：跳到曆法的那一年。</summary>
+    private void OnPersonLifeYearClick(object sender, PersonLifeYearEventArgs e)
+    {
+        HideFeastCard();
+        _viewModel.ShowPersonLifeYearInCalendar(e.Year);
+    }
+
+    static PersonEvent? GetPersonEvent(object sender) => sender switch
+    {
+        FrameworkElement { Tag: PersonEvent item } => item,
+        Hyperlink { Tag: PersonEvent item } => item,
+        _ => null,
+    };
+
+    /// <summary>世界歷史的年份也直接做成連結，不再放「看那年」按鈕。</summary>
+    private void OnWorldEventYearClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Hyperlink { Tag: WorldEvent item }) return;
+        HideFeastCard();
+        _viewModel.ShowWorldEventInCalendar(item);
+    }
+
+    private void OnAddPersonLifeClick(object sender, RoutedEventArgs e) =>
+        _viewModel.BeginPersonLife();
+
+    private void OnEditPersonLifeClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: PersonLife item }) return;
+        _viewModel.BeginEditPersonLife(item);
+    }
+
+    private void OnSavePersonLifeClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SavePersonLife();
+
+    private void OnCancelPersonLifeClick(object sender, RoutedEventArgs e) =>
+        _viewModel.CancelPersonLife();
+
+    private void OnDeletePersonLifeClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: PersonLife item }) return;
+        _viewModel.AskDelete($"人物「{item.PersonDisplay}」", () => _viewModel.DeletePersonLife(item));
+    }
+
+    private void OnDeleteSacredEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SacredEvent item }) return;
+        _viewModel.AskDelete($"聖經事件「{item.Title}」", () => _viewModel.DeleteSacredEvent(item));
+    }
+
+    private void OnDeletePersonalEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: PersonEvent item }) return;
+        _viewModel.AskDelete($"「{item.Person}」的事件「{item.Event}」", () => _viewModel.DeletePersonEvent(item));
+    }
+
+    private void OnAddSacredEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.BeginSacredEvent();
+
+    private void OnEditSacredEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SacredEvent item }) return;
+        _viewModel.BeginEditSacredEvent(item);
+    }
+
+    private void OnEditPersonalEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: PersonEvent item }) return;
+        _viewModel.BeginEditPersonalEvent(item);
+    }
+
+    private void OnAddPersonLifeEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.BeginAddPersonEvent();
+
+    private void OnSaveSacredEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SaveSacredEvent();
+
+    private void OnCancelSacredEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.CancelSacredEvent();
+
+    private void OnAddWorldEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.BeginWorldEvent();
+
+    private void OnEditWorldEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: WorldEvent item }) return;
+        _viewModel.BeginEditWorldEvent(item);
+    }
+
+    private void OnDeleteWorldEventClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: WorldEvent item }) return;
+        _viewModel.AskDelete($"世界歷史事件「{item.Event}」", () => _viewModel.DeleteWorldEvent(item));
+    }
+
+    private void OnConfirmDeleteClick(object sender, RoutedEventArgs e) =>
+        _viewModel.ConfirmDelete();
+
+    private void OnCancelDeleteClick(object sender, RoutedEventArgs e) =>
+        _viewModel.CancelDelete();
+
+    private void OnSaveWorldEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SaveWorldEvent();
+
+    private void OnCancelWorldEventClick(object sender, RoutedEventArgs e) =>
+        _viewModel.CancelWorldEvent();
+
+    /// <summary>人物列的經文（通常是推算依據）也可點，帶出整章並定位該節。</summary>
+    private void OnPersonReferenceClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Hyperlink { Tag: string reference }) return;
+        HideFeastCard();
+        _viewModel.ReadScripture(reference);
+    }
+
+    /// <summary>切換期別後清單回到最上面，不要停在上一期的捲動位置。</summary>
+    private void OnPersonPeriodChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_viewModel.IsPersonLookupOpen) return;
+
+        Dispatcher.BeginInvoke(
+            new Action(() =>
+            {
+                PersonListScroll?.ScrollToTop();
+                PersonChartScroll?.ScrollToTop();
+                PersonEventScroll?.ScrollToTop();
+                PersonHistoryScroll?.ScrollToTop();
+                PersonCustomScroll?.ScrollToTop();
+            }),
+            DispatcherPriority.Loaded);
+    }
+
+    /// <summary>抽屜自己吃掉滑鼠事件，點清單不會被外層當成「點表格空白」。</summary>
+    private void OnPersonLookupSurfaceClick(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    /// <summary>按住標題列拖曳人物年表；放開後留在新位置。</summary>
+    private void OnPersonLookupHeaderMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || PersonLookupPanel.Visibility != Visibility.Visible) return;
+        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+
+        if (_personWindow is not null)
+        {
+            _personWindow.DragMove();
+            e.Handled = true;
+            return;
+        }
+
+        _personLookupDragging = true;
+        _personLookupDragStartPoint = e.GetPosition(CalendarOverlay);
+        _personLookupDragOriginStart = PersonLookupPanel.TranslatePoint(new Point(0, 0), CalendarOverlay);
+        _personLookupDragTranslateXStart = PersonLookupDrag.X;
+        _personLookupDragTranslateYStart = PersonLookupDrag.Y;
+        PersonLookupPanel.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnPersonLookupDragMove(object sender, MouseEventArgs e)
+    {
+        if (!_personLookupDragging) return;
+
+        var point = e.GetPosition(CalendarOverlay);
+        var left = _personLookupDragOriginStart.X + (point.X - _personLookupDragStartPoint.X);
+        var top = _personLookupDragOriginStart.Y + (point.Y - _personLookupDragStartPoint.Y);
+
+        var maxLeft = Math.Max(0, CalendarOverlay.ActualWidth - PersonLookupPanel.ActualWidth);
+        var maxTop = Math.Max(0, CalendarOverlay.ActualHeight - PersonLookupPanel.ActualHeight);
+        left = Math.Clamp(left, 0, maxLeft);
+        top = Math.Clamp(top, 0, maxTop);
+
+        PersonLookupDrag.X = _personLookupDragTranslateXStart + (left - _personLookupDragOriginStart.X);
+        PersonLookupDrag.Y = _personLookupDragTranslateYStart + (top - _personLookupDragOriginStart.Y);
+        e.Handled = true;
+    }
+
+    private void OnPersonLookupDragEnd(object sender, MouseButtonEventArgs e)
+    {
+        if (!_personLookupDragging) return;
+
+        _personLookupDragging = false;
+        PersonLookupPanel.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    /// <summary>拖抽屜左緣調寬；右緣固定在右側，寬度夾在 360–960。</summary>
+    private void OnPersonLookupResizeDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        var maxWidth = Math.Max(360, CalendarOverlay.ActualWidth - 24);
+        var width = Math.Clamp(PersonLookupPanel.Width - e.HorizontalChange, 360, Math.Min(960, maxWidth));
+        PersonLookupPanel.Width = width;
+        PersonLookupPanel.UpdateLayout();
+
+        var origin = PersonLookupPanel.TranslatePoint(new Point(0, 0), CalendarOverlay);
+        var maxLeft = Math.Max(0, CalendarOverlay.ActualWidth - PersonLookupPanel.ActualWidth);
+        if (origin.X < 0) PersonLookupDrag.X -= origin.X;
+        else if (origin.X > maxLeft) PersonLookupDrag.X -= origin.X - maxLeft;
+
+        e.Handled = true;
+    }
+
+    // ── 曆法小卡拖曳 ─────────────────────────────────────────
+
+    /// <summary>按下小卡：先記錄起點，移動超過一點距離才開始拖，避免吃掉卡片裡的連結點擊。</summary>
+    private void OnCardDragStart(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        if (sender is not FrameworkElement card) return;
+        if (!ReferenceEquals(card, PersonCard) && !ReferenceEquals(card, EventCard)) return;
+
+        var source = e.OriginalSource as DependencyObject;
+        if (IsInsideButton(source) || IsInsideScrollBar(source)) return;
+
+        _cardDragCandidate = card;
+        _cardDragging = null;
+        _cardDragStartPoint = e.GetPosition(CalendarOverlay);
+        _cardDragStartMargin = card.Margin;
+    }
+
+    private void OnCardDragMove(object sender, MouseEventArgs e)
+    {
+        if (_cardDragCandidate is not { } card) return;
+
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            ResetCardDrag();
+            return;
+        }
+
+        var point = e.GetPosition(CalendarOverlay);
+        var dx = point.X - _cardDragStartPoint.X;
+        var dy = point.Y - _cardDragStartPoint.Y;
+
+        if (_cardDragging is null && Math.Abs(dx) < 3 && Math.Abs(dy) < 3) return;
+
+        if (_cardDragging is null)
+        {
+            _cardDragging = card;
+            card.CaptureMouse();
+            if (ReferenceEquals(card, PersonCard)) _personCardPinned = true;
+            else if (ReferenceEquals(card, EventCard)) _eventCardPinned = true;
+        }
+
+        var left = Math.Clamp(
+            _cardDragStartMargin.Left + dx,
+            8,
+            Math.Max(8, CalendarOverlay.ActualWidth - card.ActualWidth - 8));
+        var top = Math.Clamp(
+            _cardDragStartMargin.Top + dy,
+            8,
+            Math.Max(8, CalendarOverlay.ActualHeight - card.ActualHeight - 8));
+
+        card.Margin = new Thickness(left, top, 0, 0);
+        e.Handled = true;
+    }
+
+    private void OnCardDragEnd(object sender, MouseButtonEventArgs e)
+    {
+        if (_cardDragging is { } card)
+        {
+            card.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        ResetCardDrag();
+    }
+
+    void ResetCardDrag()
+    {
+        _cardDragCandidate = null;
+        _cardDragging = null;
+    }
+
+    // ── 曆法（六千年表） ─────────────────────────────────────
+
+    private void OnOpenCalendarClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.IsCalendarOpen)
+        {
+            HideFeastCard();
+            _viewModel.CloseCalendar();
+            return;
+        }
+
+        HideFeastCard();
+        _viewModel.OpenCalendar();
+    }
+
+    private void OnCloseCalendarClick(object sender, RoutedEventArgs e)
+    {
+        HideFeastCard();
+        _viewModel.CloseCalendar();
+    }
+
+    private void OnPreviousCalendarBlockClick(object sender, RoutedEventArgs e)
+    {
+        HideFeastCard();
+        _viewModel.PreviousCalendarBlock();
+    }
+
+    private void OnNextCalendarBlockClick(object sender, RoutedEventArgs e)
+    {
+        HideFeastCard();
+        _viewModel.NextCalendarBlock();
+    }
+
+    private void OnCalendarTodayClick(object sender, RoutedEventArgs e)
+    {
+        HideFeastCard();
+        _viewModel.GoToCurrentCalendarYear();
+    }
+
+    private void OnCalendarJumpClick(object sender, RoutedEventArgs e)
+    {
+        HideFeastCard();
+        _viewModel.JumpToCalendarYear();
+    }
+
+    /// <summary>年號框按 Enter 直接跳；組字中的 Enter 是選字，不算。</summary>
+    private void OnCalendarJumpKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.ImeProcessed) return;
+        if (e.Key != Key.Enter) return;
+
+        HideFeastCard();
+        _viewModel.JumpToCalendarYear();
+        e.Handled = true;
+    }
+
+    /// <summary>點表格裡的一年：沒開就打開當年的節期卡；已經開著就再點一下收起。</summary>
+    private void OnCalendarCellClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.DataContext is not CalendarCell cell) return;
+
+        if (_dismissingPersonCard || _dismissingEventCard)
+        {
+            _dismissingPersonCard = false;
+            _dismissingEventCard = false;
+            e.Handled = true;
+            return;
+        }
+
+        // 節期卡是切換式的：開著時再點一下（滑過跟隨後滑鼠所在的年份）就收起。
+        if (FeastLayer.Visibility == Visibility.Visible)
+        {
+            HideFeastCard();
+            e.Handled = true;
+            return;
+        }
+
+        // 人物清單改成獨立視窗，點年格不再把它收起來。
+        HideFeastCard();
+        _viewModel.SelectCalendarYear(cell.Number);
+        ShowFeastCardFor(element);
+        e.Handled = true;
+    }
+
+    /// <summary>點年格裡的人物名：同一個名字再點一下收起人物卡。</summary>
+    private void OnCalendarPersonLabelClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement label || label.DataContext is not CalendarCell cell) return;
+
+        if (_dismissingPersonCard || _dismissingEventCard)
+        {
+            _dismissingPersonCard = false;
+            _dismissingEventCard = false;
+            e.Handled = true;
+            return;
+        }
+
+        if (PersonLayer.Visibility == Visibility.Visible
+            && _viewModel.CalendarSelectedYear == cell.Number)
+        {
+            HidePersonCard();
+            e.Handled = true;
+            return;
+        }
+
+        HideFeastCard();
+        _viewModel.SelectCalendarYear(cell.Number);
+
+        UpdateLayout();
+        if (FindCalendarCell(cell.Number) is UIElement element)
+            ShowPersonCardFor((FrameworkElement)element);
+        else
+            ShowPersonCardFor(label);
+
+        e.Handled = true;
+    }
+
+    /// <summary>自訂人物也開同一張人物卡；再點同一年就收起。</summary>
+    private void OnCalendarCustomPersonLabelClick(object sender, MouseButtonEventArgs e) =>
+        OnCalendarPersonLabelClick(sender, e);
+
+    /// <summary>點年格裡的事件數：同一個事件再點一下收起事件卡。</summary>
+    private void OnCalendarEventLabelClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement label || label.DataContext is not CalendarCell cell) return;
+
+        if (_dismissingPersonCard || _dismissingEventCard)
+        {
+            _dismissingPersonCard = false;
+            _dismissingEventCard = false;
+            e.Handled = true;
+            return;
+        }
+
+        if (EventLayer.Visibility == Visibility.Visible
+            && _viewModel.CalendarSelectedYear == cell.Number)
+        {
+            HideEventCard();
+            e.Handled = true;
+            return;
+        }
+
+        HideFeastCard();
+        _viewModel.SelectCalendarYear(cell.Number);
+
+        UpdateLayout();
+        if (FindCalendarCell(cell.Number) is UIElement element)
+            ShowEventCardFor((FrameworkElement)element);
+        else
+            ShowEventCardFor(label);
+
+        e.Handled = true;
+    }
+
+    /// <summary>小卡開著時，滑到別的年就直接換那一年的節期，不用再點一次。</summary>
+    private void OnCalendarCellHover(object sender, MouseEventArgs e)
+    {
+        if (sender is FrameworkElement element) HoverCalendarCell(element);
+    }
+
+    /// <summary>滑過某一格：小卡沒開就什麼都不做，開著就換成那一年的節期並跟著移動。</summary>
+    private void HoverCalendarCell(FrameworkElement element)
+    {
+        if (FeastLayer.Visibility != Visibility.Visible) return;
+        if (element.DataContext is not CalendarCell cell) return;
+
+        _viewModel.SelectCalendarYear(cell.Number);
+        PositionFeastCard(element);
+    }
+
+    /// <summary>點到格子以外的地方（標頭、導覽、頁尾、表格空白）就收起年卡與人物清單。</summary>
+    private void OnCalendarSurfaceClick(object sender, MouseButtonEventArgs e)
+    {
+        // 小卡自己吃滑鼠：點卡片本身不要關卡，也不要穿到後面的年格。
+        var source = e.OriginalSource as DependencyObject;
+        if (IsInsidePersonCard(source)) return;
+        if (IsInsideEventCard(source)) return;
+        if (IsInsideFeastCard(source)) return;
+
+        // 人物清單是獨立視窗，點曆法空白處不會關掉它。
+
+        // 人物卡不跟著滑鼠走；點年格時只收起卡片，不要順便換成節期卡。
+        // 點另一個人物名時交給標籤處理，才能用同一個名字切換開關。
+        if (PersonLayer.Visibility == Visibility.Visible && !IsInsidePersonLabel(source))
+        {
+            // 點年格其他位置則只收起，不要變成節期卡。
+            _dismissingPersonCard = IsInsideCalendarCell(source);
+            HidePersonCard();
+        }
+
+        // 事件卡同理：點事件名交給標籤處理，點其他地方只收起。
+        if (EventLayer.Visibility == Visibility.Visible && !IsInsideEventLabel(source))
+        {
+            _dismissingEventCard = IsInsideCalendarCell(source);
+            HideEventCard();
+        }
+
+        if (FeastLayer.Visibility != Visibility.Visible) return;
+        if (IsInsideCalendarCell(source)) return;
+
+        HideFeastCard();
+    }
+
+    private void OnClosePersonCardClick(object sender, RoutedEventArgs e) => HidePersonCard();
+
+    private void OnCloseEventCardClick(object sender, RoutedEventArgs e) => HideEventCard();
+
+    /// <summary>收起人物卡的那一次點擊只關卡片，不要讓年格的 MouseUp 再開節期卡。</summary>
+    private void OnCalendarSurfacePreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dismissingPersonCard && !_dismissingEventCard) return;
+
+        _dismissingPersonCard = false;
+        _dismissingEventCard = false;
+        e.Handled = true;
+    }
+
+    static bool IsInsideCalendarCell(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is FrameworkElement { DataContext: CalendarCell }) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
+    static bool IsInsidePersonLabel(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is FrameworkElement { Tag: "PersonLabel" }) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
+    bool IsInsidePersonCard(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (ReferenceEquals(node, PersonCard)) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
+    bool IsInsideFeastCard(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (ReferenceEquals(node, FeastCard)) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
+    bool IsInsideEventCard(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (ReferenceEquals(node, EventCard)) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
+    static bool IsInsideEventLabel(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is FrameworkElement { Tag: "EventLabel" }) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
+    static bool IsInsideScrollBar(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is ScrollBar or Thumb) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
+    static bool IsInsideButton(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is ButtonBase) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+
+        return false;
+    }
+
+    private void HideFeastCard()
+    {
+        HidePersonCard();
+        HideEventCard();
+
+        if (FeastLayer.Visibility != Visibility.Visible) return;
+
+        ResetCardDrag();
+        FeastLayer.Visibility = Visibility.Collapsed;
+        _viewModel.ClearCalendarFeasts();
+    }
+
+    private void HidePersonCard()
+    {
+        if (PersonLayer.Visibility != Visibility.Visible) return;
+
+        _personCardPinned = false;
+        ResetCardDrag();
+        PersonLayer.Visibility = Visibility.Collapsed;
+    }
+
+    private void HideEventCard()
+    {
+        if (EventLayer.Visibility != Visibility.Visible) return;
+
+        _eventCardPinned = false;
+        ResetCardDrag();
+        EventLayer.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// 把節期小卡放在格子旁邊：預設在下方，底部空間不夠就改放上方，
+    /// 左右也夾在面板內（用 Popup 的話截圖拍不到，所以做成視窗內圖層）。
+    /// </summary>
+    private void ShowFeastCardFor(FrameworkElement cell)
+    {
+        PersonLayer.Visibility = Visibility.Collapsed;
+        EventLayer.Visibility = Visibility.Collapsed;
+        _personCardPinned = false;
+        _eventCardPinned = false;
+        ResetCardDrag();
+        FeastLayer.Visibility = Visibility.Visible;
+        FeastCard.UpdateLayout();
+        PositionFeastCard(cell);
+    }
+
+    void PositionFeastCard(FrameworkElement cell)
+    {
+        FeastCard.UpdateLayout();
+
+        var width = FeastCard.ActualWidth;
+        var height = FeastCard.ActualHeight;
+        var origin = cell.TranslatePoint(new Point(0, 0), FeastLayer);
+        var layerWidth = FeastLayer.ActualWidth;
+        var layerHeight = FeastLayer.ActualHeight;
+
+        var left = Math.Clamp(origin.X, 8, Math.Max(8, layerWidth - width - 8));
+
+        var below = origin.Y + cell.ActualHeight + 6;
+        var above = origin.Y - height - 6;
+
+        double top;
+        if (below + height <= layerHeight - 8) top = below;
+        else if (above >= 8) top = above;
+        else top = Math.Clamp(below, 8, Math.Max(8, layerHeight - height - 8));
+
+        FeastCard.Margin = new Thickness(left, top, 0, 0);
+    }
+
+    /// <summary>人物卡和節期卡分開；人物卡固定跟著被點的那一格，不隨滑鼠換年。</summary>
+    private void ShowPersonCardFor(FrameworkElement cell)
+    {
+        FeastLayer.Visibility = Visibility.Collapsed;
+        _personCardPinned = false;
+        ResetCardDrag();
+        PersonLayer.Visibility = Visibility.Visible;
+        PersonCard.UpdateLayout();
+        PositionPersonCard(cell);
+    }
+
+    void PositionPersonCard(FrameworkElement cell)
+    {
+        PersonCard.UpdateLayout();
+        if (_personCardPinned) return;
+
+        // 只限制最大高度，不要寫死 Height：寫死會讓下一張短卡片沿用上一個高度，
+        // 出現一大片空白。內容少時保持自然高度，內容多時才由 ScrollViewer 自己捲。
+        var available = Math.Max(240, PersonLayer.ActualHeight - 16);
+        PersonCard.MaxHeight = available;
+        PersonCard.Height = double.NaN;
+        PersonCard.Measure(new Size(PersonCard.Width, double.PositiveInfinity));
+        PersonCard.UpdateLayout();
+
+        var width = PersonCard.ActualWidth;
+        var height = PersonCard.ActualHeight;
+        var origin = cell.TranslatePoint(new Point(0, 0), PersonLayer);
+        var layerWidth = PersonLayer.ActualWidth;
+        var layerHeight = PersonLayer.ActualHeight;
+
+        var left = Math.Clamp(origin.X, 8, Math.Max(8, layerWidth - width - 8));
+
+        var below = origin.Y + cell.ActualHeight + 6;
+        var above = origin.Y - height - 6;
+
+        double top;
+        if (below + height <= layerHeight - 8) top = below;
+        else if (above >= 8) top = above;
+        else top = Math.Clamp(below, 8, Math.Max(8, layerHeight - height - 8));
+
+        PersonCard.Margin = new Thickness(left, top, 0, 0);
+    }
+
+    /// <summary>事件卡：只列那一年的聖經大事與世界歷史，和人物卡分開。</summary>
+    private void ShowEventCardFor(FrameworkElement cell)
+    {
+        FeastLayer.Visibility = Visibility.Collapsed;
+        PersonLayer.Visibility = Visibility.Collapsed;
+        _eventCardPinned = false;
+        ResetCardDrag();
+        EventLayer.Visibility = Visibility.Visible;
+        EventCard.UpdateLayout();
+        PositionEventCard(cell);
+    }
+
+    void PositionEventCard(FrameworkElement cell)
+    {
+        EventCard.UpdateLayout();
+        if (_eventCardPinned) return;
+
+        var available = Math.Max(240, EventLayer.ActualHeight - 16);
+        EventCard.MaxHeight = available;
+        EventCard.Height = double.NaN;
+        EventCard.Measure(new Size(EventCard.Width, double.PositiveInfinity));
+        EventCard.UpdateLayout();
+
+        var width = EventCard.ActualWidth;
+        var height = EventCard.ActualHeight;
+        var origin = cell.TranslatePoint(new Point(0, 0), EventLayer);
+        var layerWidth = EventLayer.ActualWidth;
+        var layerHeight = EventLayer.ActualHeight;
+
+        var left = Math.Clamp(origin.X, 8, Math.Max(8, layerWidth - width - 8));
+
+        var below = origin.Y + cell.ActualHeight + 6;
+        var above = origin.Y - height - 6;
+
+        double top;
+        if (below + height <= layerHeight - 8) top = below;
+        else if (above >= 8) top = above;
+        else top = Math.Clamp(below, 8, Math.Max(8, layerHeight - height - 8));
+
+        EventCard.Margin = new Thickness(left, top, 0, 0);
+    }
+
+    /// <summary>在曆法表裡找出某一年的格子，供截圖時把小卡放在正確位置。</summary>
+    DependencyObject? FindCalendarCell(int year) =>
+        Descendants(CalendarRowsHost).FirstOrDefault(
+            node => node is FrameworkElement { DataContext: CalendarCell cell } && cell.Number == year);
+
     // ── 全文搜尋結果 ─────────────────────────────────────────
 
     /// <summary>頂列「查詢」：開面板並把游標放進輸入框；面板已經開著時就收起來（按鈕此時顯示「關閉」）。</summary>
@@ -282,9 +1649,9 @@ public partial class MainWindow : Window
     private void OnSpeechPlayPauseClick(object sender, RoutedEventArgs e) =>
         _viewModel.ReadAloud.TogglePlay(0, _viewModel.SpeechStartVerse(0));
 
-    /// <summary>欄位標頭的「朗讀」：從那一欄這一章的第一節開始念。</summary>
+    /// <summary>欄位標頭的「朗讀」：播放中暫停、暫停中繼續；別欄在念時才切換到這一欄。</summary>
     private void OnColumnSpeakClick(object sender, RoutedEventArgs e) =>
-        _viewModel.SpeakColumnChapter(ColumnIndex(sender));
+        _viewModel.ToggleColumnChapter(ColumnIndex(sender));
 
     /// <summary>右鍵某一節：只念這一節，或從這一節一路念到章末。</summary>
     private void OnSpeakVerseClick(object sender, RoutedEventArgs e)
@@ -588,6 +1955,19 @@ public partial class MainWindow : Window
                 : "文字標記…";
         }
 
+        // 「用瀏覽器搜尋」：有選字就搜選取的字，沒選字就搜這一節（卷 章:節）；空白格才收起來。
+        if (menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.Uid == "searchSelectionMenu") is { } searchItem)
+        {
+            var selected = SelectedText(target);
+            var reference = sender is FrameworkElement owner && VerseAt(owner) is { } at
+                ? _viewModel.VerseReferenceOf(at.Column, at.Label)
+                : string.Empty;
+            _searchQuery = selected.Length > 0 ? selected : reference;
+
+            searchItem.Visibility = _searchQuery.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_searchQuery.Length > 0) searchItem.Header = $"用瀏覽器搜尋「{Shorten(_searchQuery, 24)}」";
+        }
+
         // 沒選字時：這一節（這個譯本）有文字標記就給「取消文字標記」，按一下清掉整節；
         // 有選字時取消只放在「文字標記」子選單裡，上層不重複。
         _clearSpanVerse = target is null && sender is FrameworkElement element ? VerseAt(element) : null;
@@ -628,6 +2008,90 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>右鍵「用瀏覽器搜尋」：有選字搜選取的字，沒選字搜這一節的卷章節。</summary>
+    private void OnSearchSelectionClick(object sender, RoutedEventArgs e) => OpenWebSearch(_searchQuery);
+
+    /// <summary>選章畫面右鍵：搜尋「卷 章」。</summary>
+    private void OnSearchChapterClick(object sender, RoutedEventArgs e) => OpenWebSearch(_chapterSearchQuery);
+
+    /// <summary>選章畫面的右鍵選單打開時，寫出這一章的「卷 章」。</summary>
+    private void OnChapterIndexMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+
+        var chapter = menu.PlacementTarget is FrameworkElement { DataContext: ChapterEntry entry } ? entry.Number : 0;
+        _chapterSearchQuery = _viewModel.ChapterReferenceOf(chapter);
+
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            item.Header = _chapterSearchQuery.Length > 0
+                ? $"用瀏覽器搜尋「{Shorten(_chapterSearchQuery, 24)}」"
+                : "用瀏覽器搜尋這一章";
+            item.IsEnabled = _chapterSearchQuery.Length > 0;
+        }
+    }
+
+    /// <summary>
+    /// 閱讀區標頭的卷／章右鍵：寫出這次要查的「卷」或「卷 章」，
+    /// 並更新「回到上一個跳轉」的目標與可用狀態。
+    /// </summary>
+    private void OnColumnPickerMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+
+        var query = ColumnPickerQuery(menu);
+        var target = _viewModel.BackTargetText(ColumnIndex(menu.PlacementTarget));
+
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            if (item.Tag as string == "back")
+            {
+                item.Header = target.Length > 0 ? $"回到上一個跳轉（{target}）" : "回到上一個跳轉";
+                item.IsEnabled = target.Length > 0;
+                continue;
+            }
+
+            item.Header = query.Length > 0 ? $"用瀏覽器搜尋「{Shorten(query, 24)}」" : "用瀏覽器搜尋";
+            item.IsEnabled = query.Length > 0;
+        }
+    }
+
+    /// <summary>卷／章右鍵「回到上一個跳轉」：只動右鍵的那一欄。</summary>
+    private void OnColumnBackClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement item) _viewModel.GoBackColumn(ColumnIndex(item));
+    }
+
+    private void OnSearchColumnPickerClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem item) OpenWebSearch(ColumnPickerQuery(item));
+    }
+
+    /// <summary>卷／章右鍵要查的字：Tag=book 是卷名，其餘是「卷 章」。</summary>
+    private static string ColumnPickerQuery(FrameworkElement element) => element.DataContext switch
+    {
+        VerseColumn column => element.Tag as string == "book"
+            ? column.BookName
+            : $"{column.BookName} {column.Chapter}",
+        _ => string.Empty,
+    };
+
+    /// <summary>用系統預設瀏覽器開 Google 搜尋；沒有預設瀏覽器或系統拒絕就靜默，不彈錯誤蓋住畫面。</summary>
+    private static void OpenWebSearch(string query)
+    {
+        var url = WebSearch.UrlFor(query);
+        if (url.Length == 0) return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            // 這次就不搜尋。
+        }
+    }
+
     private void OnCopyVerseClick(object sender, RoutedEventArgs e) => CopyVerseFromMenu(sender, false);
 
     private void OnCopyVerseWithReferenceClick(object sender, RoutedEventArgs e) => CopyVerseFromMenu(sender, true);
@@ -660,6 +2124,12 @@ public partial class MainWindow : Window
 
     /// <summary>右鍵時選取的那幾個字；選單關掉前都靠它，因為子選單拿不到當時的選取範圍。</summary>
     private (int Column, string Label, string Text, int Start, int Length)? _spanTarget;
+
+    /// <summary>「用瀏覽器搜尋」這次要查的字：有選字是選取範圍，沒選字是「卷 章:節」。</summary>
+    private string _searchQuery = string.Empty;
+
+    /// <summary>選章畫面右鍵要查的「卷 章」；選單打開時才算。</summary>
+    private string _chapterSearchQuery = string.Empty;
 
     /// <summary>右鍵時（沒選字）那一節是哪一欄的第幾節；「取消文字標記」用它清掉整節。</summary>
     private (int Column, string Label)? _clearSpanVerse;
@@ -728,6 +2198,22 @@ public partial class MainWindow : Window
             VerseLine line => (line.Column, line.Label, line.Text, start, length),
             _ => null,
         };
+    }
+
+    /// <summary>選取範圍裡的字（去掉前後空白）；沒選字或範圍不合理就回空字串。</summary>
+    private static string SelectedText((int Column, string Label, string Text, int Start, int Length)? target)
+    {
+        if (target is not { Length: > 0 } span) return string.Empty;
+        if (span.Start < 0 || span.Start + span.Length > span.Text.Length) return string.Empty;
+
+        return span.Text.Substring(span.Start, span.Length).Trim();
+    }
+
+    /// <summary>選單標題只放前幾個字；長選取不把選單撐成滿版，換行改成空白。</summary>
+    private static string Shorten(string text, int max)
+    {
+        var single = text.Replace('\r', ' ').Replace('\n', ' ');
+        return single.Length <= max ? single : single[..max] + "…";
     }
 
     /// <summary>右鍵選單的一類：12px 色塊＋分類名稱（沒命名就是「分類 N」）。</summary>
@@ -820,6 +2306,18 @@ public partial class MainWindow : Window
                 break;
         }
     }
+
+    /// <summary>面板標頭的「全勾」：20 類全部勾選。</summary>
+    private void OnCheckAllMarkCategoriesClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SetAllMarkCategoriesVisible(true);
+
+    /// <summary>「全不勾」：20 類全部取消；依既有規則，全部不勾＝顯示全部。</summary>
+    private void OnUncheckAllMarkCategoriesClick(object sender, RoutedEventArgs e) =>
+        _viewModel.SetAllMarkCategoriesVisible(false);
+
+    /// <summary>「反選」：勾的變不勾、不勾的變勾。</summary>
+    private void OnInvertMarkCategoriesClick(object sender, RoutedEventArgs e) =>
+        _viewModel.InvertMarkCategoriesVisible();
 
     /// <summary>面板標頭的分類：雙擊或右鍵改名（不開對話框，原位換成輸入框）。</summary>
     private void OnMarkCategoryRenameRequested(object sender, MouseButtonEventArgs e)
@@ -1007,6 +2505,24 @@ public partial class MainWindow : Window
         FocusReferenceBox();
     }
 
+    /// <summary>
+    /// 自由模式右鍵「用這一欄開新頁籤對照」：以這一欄的卷章開一頁對照，
+    /// 整章照讀，換頁後捲到右鍵選單的那一節。
+    /// </summary>
+    private void OnCompareInNewTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: VerseColumn column } item) return;
+
+        // 捲到右鍵的那一節；取不到時退回這一欄最上面那一節。
+        var firstVerse = item.CommandParameter is VerseLine line && line.Verse > 0
+            ? line.Verse
+            : CaptureFreeAnchors() is { } anchors && anchors.TryGetValue(column.Index, out var anchor)
+                ? anchor.Verse
+                : 1;
+
+        _viewModel.OpenCompareTabFromColumn(column.Index, firstVerse);
+    }
+
     /// <summary>「取消這一欄」只清那一欄；「取消全部」清光（多版本並排時常只想去掉其中一版）。</summary>
     private void OnClearSelectionClick(object sender, RoutedEventArgs e)
     {
@@ -1061,16 +2577,9 @@ public partial class MainWindow : Window
             }
         }
     }
-    /// <summary>閱讀區下面還有內容時，狀態列右端提示可以往下捲；到底就收起來。</summary>
-    private void OnReadingScrollChanged(object sender, ScrollChangedEventArgs e)
-    {
-        var more = e.ExtentHeight > e.ViewportHeight + 0.5
-                   && e.VerticalOffset + e.ViewportHeight < e.ExtentHeight - 0.5;
-        ScrollHint.Visibility = more ? Visibility.Visible : Visibility.Collapsed;
-
-        // 平常就默默記住看到哪一節，換譯本時才有東西可以放回去。
+    /// <summary>閱讀區捲動時默默記住看到哪一節，換譯本時才有東西可以放回去。</summary>
+    private void OnReadingScrollChanged(object sender, ScrollChangedEventArgs e) =>
         RememberCurrentScrollSoon();
-    }
 
     private bool _rememberPending;
 
@@ -1122,6 +2631,10 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnContentReset(object? sender, bool keepPosition)
     {
+        // 截圖用：LIKEJ_BIBLES_COMPARE_FROM_COLUMN=2（1 起算）在自由模式載好之後，
+        // 以第 2 欄的卷章開一個對照頁籤；LIKEJ_BIBLES_COMPARE_FROM_VERSE 可指定捲到第幾節。
+        // （掛在 OnContentReset 有時機問題：內容還沒真的重置就不會觸發，改由建構子的截圖區塊排程。）
+
         var pending = _pendingVerse;
         _pendingVerse = 0;
 
@@ -1134,7 +2647,6 @@ public partial class MainWindow : Window
             var free = _freeAnchors;
             _freeAnchors = null;
             _scrollAnchor = null;
-            ScrollHint.Visibility = Visibility.Collapsed;   // 每欄都有捲軸，不需要提示
 
             // 換章時只有異動的那一欄會重建（Reload 會跳過其他欄），
             // 其他欄連捲軸都不必碰；異動欄由 StepColumnChapter 的 ColumnVerseLocate 帶到第 1 節。
@@ -1181,6 +2693,7 @@ public partial class MainWindow : Window
             ReadingScroller.ScrollToTop();
             ReadingScroller.ScrollToLeftEnd();
         }
+
     }
 
     /// <summary>換讀法時要對齊的那一節；由 SwitchMode 設定，OnContentReset 用完就清掉。</summary>
@@ -1699,7 +3212,7 @@ public partial class MainWindow : Window
 
     private void OnBoldClick(object sender, RoutedEventArgs e) => _viewModel.IsBold = !_viewModel.IsBold;
 
-    /// <summary>Esc 先關搜尋結果，再關索引；其他按鍵照常。</summary>
+    /// <summary>Esc 先關曆法與搜尋結果，再關索引；其他按鍵照常。</summary>
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
         // Ctrl+C：有整節選取、而且焦點不在經文（RichTextBox 自己會複製選取的字）時，複製整段。
@@ -1718,6 +3231,8 @@ public partial class MainWindow : Window
             && Keyboard.FocusedElement is not (TextBoxBase or RichTextBox or ComboBox or ButtonBase)
             && !_viewModel.IsSearchOpen
             && !_viewModel.IsIndexOpen
+            && !_viewModel.IsCalendarOpen
+            && !_viewModel.IsPersonLookupOpen
             && !_viewModel.IsMarkPanelOpen)
         {
             _viewModel.ReadAloud.TogglePlay(0, _viewModel.SpeechStartVerse(0));
@@ -1727,10 +3242,104 @@ public partial class MainWindow : Window
 
         if (e.Key != Key.Escape) return;
 
-        // Esc 的順序：先取消整節選取，再關搜尋、再關索引。
+        // 刪除確認在最上層：Esc 先取消它，底下的表單與面板不動。
+        if (_viewModel.IsDeleteConfirmOpen)
+        {
+            _viewModel.CancelDelete();
+            e.Handled = true;
+            return;
+        }
+
+        // Esc 的順序：先關自訂表單、人物卡、事件卡、節期卡，再取消整節選取，再關人物清單、曆法、搜尋、索引。
+        if (_viewModel.IsPersonLifeFormOpen)
+        {
+            _viewModel.CancelPersonLife();
+            e.Handled = true;
+            return;
+        }
+
+        if (_viewModel.IsSacredEventFormOpen)
+        {
+            _viewModel.CancelSacredEvent();
+            e.Handled = true;
+            return;
+        }
+
+        if (_viewModel.IsWorldEventFormOpen)
+        {
+            _viewModel.CancelWorldEvent();
+            e.Handled = true;
+            return;
+        }
+
+        if (_viewModel.IsCustomPersonEventFormOpen)
+        {
+            _viewModel.CancelCustomPersonEvent();
+            e.Handled = true;
+            return;
+        }
+
+        if (_viewModel.IsCustomPersonFormOpen)
+        {
+            _viewModel.CancelCustomPerson();
+            e.Handled = true;
+            return;
+        }
+
+        if (_viewModel.IsCustomEventFormOpen)
+        {
+            _viewModel.CancelCustomEvent();
+            e.Handled = true;
+            return;
+        }
+
+        if (PersonLayer.Visibility == Visibility.Visible)
+        {
+            HidePersonCard();
+            e.Handled = true;
+            return;
+        }
+
+        if (EventLayer.Visibility == Visibility.Visible)
+        {
+            HideEventCard();
+            e.Handled = true;
+            return;
+        }
+
+        if (FeastLayer.Visibility == Visibility.Visible)
+        {
+            HideFeastCard();
+            e.Handled = true;
+            return;
+        }
+
         if (_viewModel.HasSelection)
         {
             _viewModel.ClearSelection();
+            e.Handled = true;
+            return;
+        }
+
+        if (_viewModel.IsPersonChartOpen || _viewModel.IsPersonEventsOpen
+            || _viewModel.IsPersonHistoryOpen || _viewModel.IsPersonCustomOpen)
+        {
+            _viewModel.ClosePersonChart();
+            e.Handled = true;
+            return;
+        }
+
+        if (_viewModel.IsPersonLookupOpen)
+        {
+            ClosePersonWindow();
+            _viewModel.ClosePersonLookup();
+            e.Handled = true;
+            return;
+        }
+
+        if (_viewModel.IsCalendarOpen)
+        {
+            _viewModel.CloseCalendar();
             e.Handled = true;
             return;
         }
@@ -1805,6 +3414,10 @@ public partial class MainWindow : Window
             Left = double.IsNaN(bounds.Left) ? null : bounds.Left,
             Top = double.IsNaN(bounds.Top) ? null : bounds.Top,
             Maximized = WindowState == WindowState.Maximized,
+            PersonWindowWidth = _personWindowWidth,
+            PersonWindowHeight = _personWindowHeight,
+            PersonWindowLeft = _personWindowLeft,
+            PersonWindowTop = _personWindowTop,
         }, Environment.GetEnvironmentVariable("LIKEJ_BIBLES_SETTINGS"));
     }
 }

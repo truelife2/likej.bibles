@@ -1,6 +1,7 @@
 <Window x:Class="LikeJ.Bibles.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         xmlns:controls="clr-namespace:LikeJ.Bibles.App.Controls"
         Title="LikeJ 聖經"
         Icon="Assets/AppIcon.ico"
@@ -126,6 +127,11 @@
                                                           Style="{StaticResource VerseMenuItem}"
                                                           Click="OnCopySelectionClick"
                                                           Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <!-- 有選字才出現；交給系統預設瀏覽器開 Google 搜尋。 -->
+                                                <MenuItem Header="用瀏覽器搜尋選取的字" Style="{StaticResource VerseMenuItem}"
+                                                          Uid="searchSelectionMenu"
+                                                          Click="OnSearchSelectionClick"
+                                                          Visibility="Collapsed" />
                                                 <MenuItem Header="複製這一節（經文）" Style="{StaticResource VerseMenuItem}"
                                                           CommandParameter="verse"
                                                           Click="OnCopyVerseClick"
@@ -248,6 +254,11 @@
                                 <MenuItem Header="複製選取的段落（含章節）" CommandParameter="selection"
                                           Style="{StaticResource VerseMenuItem}"
                                           Click="OnCopySelectionClick" />
+                                <!-- 有選字才出現；交給系統預設瀏覽器開 Google 搜尋。 -->
+                                <MenuItem Header="用瀏覽器搜尋選取的字" Style="{StaticResource VerseMenuItem}"
+                                          Uid="searchSelectionMenu"
+                                          Click="OnSearchSelectionClick"
+                                          Visibility="Collapsed" />
                                 <Separator Style="{StaticResource VerseMenuSeparator}" />
                                 <MenuItem Header="複製這一節（經文）" Style="{StaticResource VerseMenuItem}"
                                           Click="OnCopyVerseClick"
@@ -273,6 +284,11 @@
                                           Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                 <MenuItem Header="查詢並帶入這一欄…" Style="{StaticResource VerseMenuItem}"
                                           Click="OnPickQueryForColumnClick"
+                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <!-- 以右鍵那一欄的卷章為基準，另開一頁對照；整章照讀，捲到右鍵的那一節。 -->
+                                <MenuItem Header="用這一欄開新頁籤對照" Style="{StaticResource VerseMenuItem}"
+                                          Click="OnCompareInNewTabClick"
+                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                           Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                 <Separator Style="{StaticResource VerseMenuSeparator}" />
                                 <MenuItem Header="取消這一欄的選取" CommandParameter="clearColumn"
@@ -302,6 +318,44 @@
                 </Grid>
             </Border>
         </DataTemplate>
+
+        <!-- 同一年的事件：年份只寫一次，事件與經文並列；年份、經文都可直接點。 -->
+        <DataTemplate x:Key="PersonEventYearGroupTemplate">
+            <Grid Margin="0,2,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock VerticalAlignment="Top" Margin="0,1,10,0">
+                    <Hyperlink Style="{StaticResource YearLink}"
+                               Tag="{Binding}"
+                               Click="OnPersonEventYearClick">
+                        <Run Text="{Binding HebrewYearText, Mode=OneWay}" />
+                    </Hyperlink>
+                </TextBlock>
+                <ItemsControl Grid.Column="1" ItemsSource="{Binding Events}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <controls:ReferenceLinks TextWrapping="Wrap" ToolTip="{Binding Note}"
+                                                         Prefix="{Binding Event}"
+                                                         PrefixGap=" "
+                                                         Reference="{Binding Reference}"
+                                                         LinkStyle="{StaticResource VerseLink}"
+                                                         FontFamily="{StaticResource TextFont}"
+                                                         FontSize="13.5"
+                                                         Foreground="{StaticResource InkBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
+        </DataTemplate>
     </Window.Resources>
 
     <Grid Margin="{StaticResource PageMargin}">
@@ -315,7 +369,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 頂列：頁籤、查詢。三件事排在一起，把高度留給經文。 -->
+        <!-- 頂列：頁籤、查詢、標記。朗讀與曆法搬到頁尾右側，把橫向空間留給頁籤。 -->
         <Grid Grid.Row="0" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -401,38 +455,6 @@
             <!-- 查詢與標記都是「一顆按鈕開面板」：頂列不再擺輸入框，整體少一行的寬度。 -->
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="20,0,0,0">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <!-- 朗讀：一顆按鈕開選單，不佔用閱讀區的高度。按鈕字會跟著狀態變成「朗讀中／已暫停」。 -->
-                    <Button x:Name="SpeechPanelButton" Style="{StaticResource QuietButton}"
-                            Margin="0,0,16,0" VerticalAlignment="Center" MinWidth="64"
-                            Content="{Binding ReadAloud.ButtonText}"
-                            Click="OnSpeechPanelClick"
-                            AutomationProperties.Name="朗讀"
-                            ToolTip="{Binding ReadAloud.ButtonTip}">
-                        <Button.ContextMenu>
-                            <ContextMenu x:Name="SpeechMenu" Style="{StaticResource VerseMenu}"
-                                         Opened="OnSpeechMenuOpened">
-                                <!-- 第一行只是現況，不給點：唸到哪裡、哪個譯本，一眼就知道。 -->
-                                <MenuItem x:Name="SpeechStatusItem" Style="{StaticResource VerseMenuItem}"
-                                          IsHitTestVisible="False" Focusable="False"
-                                          Foreground="{StaticResource MutedInkBrush}" FontSize="12" />
-                                <Separator Style="{StaticResource VerseMenuSeparator}" />
-                                <MenuItem x:Name="SpeechPlayPauseItem" Style="{StaticResource VerseMenuItem}"
-                                          Click="OnSpeechPlayPauseClick" />
-                                <MenuItem x:Name="SpeechStopItem" Header="停止" Style="{StaticResource VerseMenuItem}"
-                                          Click="OnSpeechStopClick" />
-                                <MenuItem x:Name="SpeechPreviousItem" Header="上一節" Style="{StaticResource VerseMenuItem}"
-                                          Click="OnSpeechPreviousClick" />
-                                <MenuItem x:Name="SpeechNextItem" Header="下一節" Style="{StaticResource VerseMenuItem}"
-                                          Click="OnSpeechNextClick" />
-                                <Separator Style="{StaticResource VerseMenuSeparator}" />
-                                <!-- 指定欄：對照模式只有第 1 欄有卷章列，這裡補上其他欄的入口。 -->
-                                <MenuItem x:Name="SpeechColumnItem" Header="從指定欄朗讀"
-                                          Style="{StaticResource VerseMenuItem}" />
-                                <MenuItem Header="朗讀設定…" Style="{StaticResource VerseMenuItem}"
-                                          Click="OnSpeechSettingsClick" />
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
                     <Button x:Name="QueryPanelButton" Style="{StaticResource QuietButton}"
                             VerticalAlignment="Center"
                             Content="{Binding QueryButtonText}"
@@ -679,7 +701,8 @@
                                               AutomationProperties.AutomationId="{Binding PickerAutomationId}"
                                               AutomationProperties.Name="譯本" ToolTip="譯本" />
 
-                                    <!-- 每一欄都能單獨朗讀：用這一欄的譯本，從畫面顯示的第一節念到顯示範圍結束。
+                                    <!-- 每一欄都能單獨朗讀：用這一欄的譯本，從畫面顯示的第一節念到顯示範圍結束；
+                                         這一欄播放中再按一次暫停、暫停中再按繼續。
                                          放在譯本列而不是卷章列——對照模式只有第 1 欄畫卷章列，其他欄也要有入口。 -->
                                     <Button Grid.Column="1" Content="朗讀" Style="{StaticResource QuietButton}"
                                             Margin="4,0,0,0" Padding="4,0" MinWidth="0" MinHeight="0"
@@ -687,7 +710,7 @@
                                             Click="OnColumnSpeakClick"
                                             IsEnabled="{Binding DataContext.ReadAloud.IsAvailable, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                             AutomationProperties.Name="朗讀這一欄顯示的經文"
-                                            ToolTip="從這一欄顯示的第一節開始朗讀，念到顯示範圍結束" />
+                                            ToolTip="從這一欄顯示的第一節開始朗讀，念到顯示範圍結束；播放中再按暫停，暫停時按繼續" />
 
                                     <Button Grid.Column="2" Content="×" VerticalAlignment="Center"
                                             Margin="4,0,2,0"
@@ -721,6 +744,18 @@
                                     <Button Style="{StaticResource PickerButton}" Click="OnColumnBookClick"
                                             AutomationProperties.AutomationId="{Binding BookAutomationId}"
                                             AutomationProperties.Name="選擇書卷" ToolTip="選擇書卷">
+                                        <!-- 右鍵：用瀏覽器搜尋這一卷，不必先跳過去。 -->
+                                        <Button.ContextMenu>
+                                            <ContextMenu Style="{StaticResource VerseMenu}" Tag="book"
+                                                          Opened="OnColumnPickerMenuOpened">
+                                                <!-- 回到上一個跳轉：只記主動跳轉，上一章／下一章不算。 -->
+                                                <MenuItem Style="{StaticResource VerseMenuItem}" Tag="back"
+                                                          Click="OnColumnBackClick" Header="回到上一個跳轉" />
+                                                <Separator Style="{StaticResource VerseMenuSeparator}" />
+                                                <MenuItem Style="{StaticResource VerseMenuItem}" Tag="book"
+                                                          Click="OnSearchColumnPickerClick" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
                                         <TextBlock Text="{Binding BookName}" Style="{StaticResource ColumnTitle}" />
                                     </Button>
                                     <Button Content="‹" Style="{StaticResource StepButton}" Margin="12,0,0,0"
@@ -732,6 +767,18 @@
                                             Click="OnColumnChaptersClick"
                                             AutomationProperties.AutomationId="{Binding ChapterAutomationId}"
                                             AutomationProperties.Name="選擇章" ToolTip="選擇章">
+                                        <!-- 右鍵：用瀏覽器搜尋「卷 章」。 -->
+                                        <Button.ContextMenu>
+                                            <ContextMenu Style="{StaticResource VerseMenu}" Tag="chapter"
+                                                          Opened="OnColumnPickerMenuOpened">
+                                                <!-- 回到上一個跳轉：只記主動跳轉，上一章／下一章不算。 -->
+                                                <MenuItem Style="{StaticResource VerseMenuItem}" Tag="back"
+                                                          Click="OnColumnBackClick" Header="回到上一個跳轉" />
+                                                <Separator Style="{StaticResource VerseMenuSeparator}" />
+                                                <MenuItem Style="{StaticResource VerseMenuItem}" Tag="chapter"
+                                                          Click="OnSearchColumnPickerClick" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
                                         <TextBlock Text="{Binding ChapterText}" Style="{StaticResource SubheadStrong}" />
                                     </Button>
                                     <Button Content="›" Style="{StaticResource StepButton}" Margin="2,0,0,0"
@@ -1161,25 +1208,54 @@
                      20 類篩選排在標題下一列、可換行；勾了才列出那一類，全部不勾＝全部顯示。
                      每類可改名（右鍵或雙擊），名稱與勾選狀態都會存進 settings.json。 -->
                 <StackPanel Grid.Row="0" Margin="0,0,0,12">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding MarkPanelTitle}" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding MarkCountLabel}" Style="{StaticResource Subhead}"
-                                   Margin="12,0,0,0" VerticalAlignment="Center" />
-                        <!-- 三種型態各自開關：只想看文字標記時，不必把整章、整節的列一起翻。
-                             用 MarkTypeCheck（小圓點，不必給 Tag）；括號是該型態的筆數。 -->
-                        <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="24,0,0,0" VerticalAlignment="Center"
-                                  Content="{Binding ChapterMarkCount}" ContentStringFormat="卷章（{0}）"
-                                  IsChecked="{Binding ShowChapterMarks, Mode=TwoWay}"
-                                  AutomationProperties.Name="顯示整章標記" />
-                        <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="12,0,0,0" VerticalAlignment="Center"
-                                  Content="{Binding VerseMarkCount}" ContentStringFormat="經節（{0}）"
-                                  IsChecked="{Binding ShowVerseMarks, Mode=TwoWay}"
-                                  AutomationProperties.Name="顯示整節標記" />
-                        <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="12,0,0,0" VerticalAlignment="Center"
-                                  Content="{Binding SpanMarkCount}" ContentStringFormat="文字（{0}）"
-                                  IsChecked="{Binding ShowSpanMarks, Mode=TwoWay}"
-                                  AutomationProperties.Name="顯示文字標記" />
-                    </StackPanel>
+                    <!-- 標題與型態開關靠左；分類的全勾／全不勾靠右，免得被讀成「卷章的全勾」。 -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding MarkPanelTitle}" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding MarkCountLabel}" Style="{StaticResource Subhead}"
+                                       Margin="12,0,0,0" VerticalAlignment="Center" />
+                            <!-- 三種型態各自開關：只想看文字標記時，不必把整章、整節的列一起翻。
+                                 用 MarkTypeCheck（小圓點，不必給 Tag）；括號是該型態的筆數。 -->
+                            <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="24,0,0,0" VerticalAlignment="Center"
+                                      Content="{Binding ChapterMarkCount}" ContentStringFormat="卷章（{0}）"
+                                      IsChecked="{Binding ShowChapterMarks, Mode=TwoWay}"
+                                      AutomationProperties.Name="顯示整章標記" />
+                            <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                      Content="{Binding VerseMarkCount}" ContentStringFormat="經節（{0}）"
+                                      IsChecked="{Binding ShowVerseMarks, Mode=TwoWay}"
+                                      AutomationProperties.Name="顯示整節標記" />
+                            <CheckBox Style="{StaticResource MarkTypeCheck}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                      Content="{Binding SpanMarkCount}" ContentStringFormat="文字（{0}）"
+                                      IsChecked="{Binding ShowSpanMarks, Mode=TwoWay}"
+                                      AutomationProperties.Name="顯示文字標記" />
+                        </StackPanel>
+
+                        <!-- 20 類一次勾滿或清空；右鍵留給改名。 -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                    Margin="16,0,0,0">
+                            <TextBlock Text="分類：" Style="{StaticResource StatusText}" VerticalAlignment="Center" />
+                            <Button Style="{StaticResource QuietButton}" MinHeight="22" Padding="4,3"
+                                    Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Content="全勾" Click="OnCheckAllMarkCategoriesClick"
+                                    AutomationProperties.Name="分類全部勾選"
+                                    ToolTip="20 個分類全部勾選" />
+                            <Button Style="{StaticResource QuietButton}" MinHeight="22" Padding="4,3"
+                                    Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Content="全不勾" Click="OnUncheckAllMarkCategoriesClick"
+                                    AutomationProperties.Name="分類全部取消勾選"
+                                    ToolTip="20 個分類全部取消；全部不勾＝顯示全部" />
+                            <Button Style="{StaticResource QuietButton}" MinHeight="22" Padding="4,3"
+                                    Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Content="反選" Click="OnInvertMarkCategoriesClick"
+                                    AutomationProperties.Name="分類反向勾選"
+                                    ToolTip="勾的變不勾、不勾的變勾" />
+                        </StackPanel>
+                    </Grid>
                     <ItemsControl ItemsSource="{Binding MarkCategories}" Margin="0,8,0,0" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -1361,28 +1437,27 @@
             </StackPanel>
         </Border>
 
-        <!-- 狀態列：左邊是這段經文用哪個譯本讀、共幾節；右邊提示下面還有內容。
-             參照本身已經在標頭，這裡不再重複。 -->
+        <!-- 狀態列：左邊是這段經文用哪個譯本讀、共幾節；右邊是朗讀與曆法。
+             朗讀與曆法搬到這裡，頂列只留查詢、標記，頁籤可以多用兩顆按鈕的寬度。 -->
         <Grid Grid.Row="3" Margin="0,20,0,0">
-            <Grid.Style>
-                <Style TargetType="Grid">
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding HasError}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Grid.Style>
-
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <TextBlock Grid.Column="0" Text="{Binding StatusText}" Style="{StaticResource StatusText}"
-                       VerticalAlignment="Center" />
+            <TextBlock Grid.Column="0" Text="{Binding StatusText}" VerticalAlignment="Center">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource StatusText}">
+                        <Style.Triggers>
+                            <!-- 錯誤訊息已經在查詢框下方顯示，頁尾不要重複。 -->
+                            <DataTrigger Binding="{Binding HasError}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
 
             <!-- 整節選取：點節號選一節、Shift 點選一段；這裡是「看得到選了幾節、一點就複製」的出口。 -->
             <Button Grid.Column="1" x:Name="SelectionChipButton"
@@ -1408,8 +1483,49 @@
                 </TextBlock>
             </Button>
 
-            <TextBlock Grid.Column="3" x:Name="ScrollHint" Text="▼ 還有下文" Style="{StaticResource StatusText}"
-                       VerticalAlignment="Center" Visibility="Collapsed" />
+            <!-- 朗讀與曆法搬到右下角：頂列讓給頁籤，這兩顆在頁尾仍然一眼可見。 -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"
+                        Margin="0,0,24,0">
+                <!-- 朗讀：一顆按鈕開選單；按鈕字會跟著狀態變成「朗讀中／已暫停」。 -->
+                <Button x:Name="SpeechPanelButton" Style="{StaticResource QuietButton}"
+                        MinHeight="22" MinWidth="56" Padding="4,3"
+                        Content="{Binding ReadAloud.ButtonText}"
+                        Click="OnSpeechPanelClick"
+                        AutomationProperties.Name="朗讀"
+                        ToolTip="{Binding ReadAloud.ButtonTip}">
+                    <Button.ContextMenu>
+                        <ContextMenu x:Name="SpeechMenu" Style="{StaticResource VerseMenu}"
+                                     Opened="OnSpeechMenuOpened">
+                            <!-- 第一行只是現況，不給點：唸到哪裡、哪個譯本，一眼就知道。 -->
+                            <MenuItem x:Name="SpeechStatusItem" Style="{StaticResource VerseMenuItem}"
+                                      IsHitTestVisible="False" Focusable="False"
+                                      Foreground="{StaticResource MutedInkBrush}" FontSize="12" />
+                            <Separator Style="{StaticResource VerseMenuSeparator}" />
+                            <MenuItem x:Name="SpeechPlayPauseItem" Style="{StaticResource VerseMenuItem}"
+                                      Click="OnSpeechPlayPauseClick" />
+                            <MenuItem x:Name="SpeechStopItem" Header="停止" Style="{StaticResource VerseMenuItem}"
+                                      Click="OnSpeechStopClick" />
+                            <MenuItem x:Name="SpeechPreviousItem" Header="上一節" Style="{StaticResource VerseMenuItem}"
+                                      Click="OnSpeechPreviousClick" />
+                            <MenuItem x:Name="SpeechNextItem" Header="下一節" Style="{StaticResource VerseMenuItem}"
+                                      Click="OnSpeechNextClick" />
+                            <Separator Style="{StaticResource VerseMenuSeparator}" />
+                            <!-- 指定欄：對照模式只有第 1 欄有卷章列，這裡補上其他欄的入口。 -->
+                            <MenuItem x:Name="SpeechColumnItem" Header="從指定欄朗讀"
+                                      Style="{StaticResource VerseMenuItem}" />
+                            <MenuItem Header="朗讀設定…" Style="{StaticResource VerseMenuItem}"
+                                      Click="OnSpeechSettingsClick" />
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <!-- 曆法：六千年表；開的時候佔滿紙面。 -->
+                <Button x:Name="CalendarPanelButton" Style="{StaticResource QuietButton}"
+                        Margin="12,0,0,0" MinHeight="22" Padding="4,3"
+                        Content="{Binding CalendarButtonText}"
+                        Click="OnOpenCalendarClick"
+                        AutomationProperties.Name="曆法表"
+                        ToolTip="{Binding CalendarButtonTip}" />
+            </StackPanel>
         </Grid>
 
         <!-- 書卷索引：佔滿紙面，像翻到書前的目錄；第一步選卷，第二步選章。 -->
@@ -1538,12 +1654,1887 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Button Style="{StaticResource IndexChapterButton}" Content="{Binding Label}"
-                                            Tag="{Binding}" Click="OnChapterClick" />
+                                            Tag="{Binding}" Click="OnChapterClick">
+                                        <!-- 右鍵：用瀏覽器搜尋「卷 章」，不必先跳進那一章。 -->
+                                        <Button.ContextMenu>
+                                            <ContextMenu Style="{StaticResource VerseMenu}"
+                                                          Opened="OnChapterIndexMenuOpened">
+                                                <MenuItem Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnSearchChapterClick" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
                 </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- 曆法：希伯來六千年，一框 49 年＝七個安息年週期，框後第 50 年標禧年。 -->
+        <Border x:Name="CalendarOverlay" Grid.Row="0" Grid.RowSpan="4" Background="{StaticResource PaperBrush}"
+                MouseLeftButtonDown="OnCalendarSurfaceClick"
+                PreviewMouseLeftButtonUp="OnCalendarSurfacePreviewMouseUp">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsCalendarOpen}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- 標頭照閱讀頁的層次：磚紅眉題、襯線大標、磚紅短線、灰字副標。 -->
+                <Grid>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Overline}" Text="猶太曆・安息年與禧年" />
+                        <TextBlock Text="{Binding CalendarTitleText}" FontFamily="{StaticResource TextFont}"
+                                   FontSize="28" Foreground="{StaticResource InkBrush}" Margin="0,6,0,0" />
+                        <Border Style="{StaticResource AccentRule}" Margin="0,10,0,0" />
+                        <TextBlock Text="{Binding CalendarSubtitleText}" Style="{StaticResource Subhead}"
+                                   Margin="0,10,0,0" />
+                    </StackPanel>
+                    <Button Content="關閉" Style="{StaticResource QuietButton}" HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom" Click="OnCloseCalendarClick"
+                            AutomationProperties.Name="關閉曆法表" />
+                </Grid>
+
+                <!-- 導覽：一框 49 年；左邊換框，右邊直接跳年號。 -->
+                <Grid Grid.Row="1" Margin="0,12,0,12">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="‹ 上一輪" Style="{StaticResource QuietButton}"
+                                IsEnabled="{Binding CanGoPreviousCalendarBlock}"
+                                Click="OnPreviousCalendarBlockClick" AutomationProperties.Name="上一個 49 年" />
+                        <Button Content="下一輪 ›" Style="{StaticResource QuietButton}" Margin="2,0,0,0"
+                                IsEnabled="{Binding CanGoNextCalendarBlock}"
+                                Click="OnNextCalendarBlockClick" AutomationProperties.Name="下一個 49 年" />
+                        <Border Width="1" Height="14" Margin="12,0" Background="{StaticResource RuleBrush}" />
+                        <Button Content="回到今年" Style="{StaticResource QuietButton}"
+                                Click="OnCalendarTodayClick" />
+                        <Border Width="1" Height="14" Margin="12,0" Background="{StaticResource RuleBrush}" />
+                        <Button Content="{Binding PersonLookupButtonText}" Style="{StaticResource QuietButton}"
+                                Click="OnCalendarPersonsClick"
+                                ToolTip="{Binding PersonLookupButtonTip}"
+                                AutomationProperties.Name="人物清單" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock Text="跳到" Style="{StaticResource Subhead}" VerticalAlignment="Center" />
+                        <ComboBox Style="{StaticResource SmallPicker}" Width="84" Margin="6,0,0,0"
+                                  VerticalAlignment="Center" ItemsSource="{Binding CalendarJumpModes}"
+                                  SelectedIndex="{Binding CalendarJumpMode, Mode=TwoWay}"
+                                  AutomationProperties.Name="跳轉目標" />
+                        <TextBox Style="{StaticResource YearBox}" Margin="8,0,0,0"
+                                 Tag="{Binding CalendarJumpHint}"
+                                 Text="{Binding CalendarJumpText, UpdateSourceTrigger=PropertyChanged}"
+                                 KeyDown="OnCalendarJumpKeyDown" AutomationProperties.Name="跳轉數字" />
+                        <Button Content="前往" Style="{StaticResource QuietButton}" Margin="6,0,0,0"
+                                VerticalAlignment="Center" Click="OnCalendarJumpClick" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- 一張表一框：內容比視窗矮時縱向置中，不會全部擠在上緣。 -->
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled" VerticalContentAlignment="Center">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                    </ScrollViewer.Resources>
+                    <StackPanel Margin="0,0,8,0">
+                        <!-- 欄位標頭：第 7 欄就是安息年。 -->
+                        <Grid Margin="0,0,6,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="104" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="安息年週期" Style="{StaticResource SectionLabel}" />
+                            <UniformGrid Grid.Column="1" Rows="1" Columns="7">
+                                <TextBlock Text="第 1 年" Style="{StaticResource SectionLabel}" Margin="12,0,6,0" />
+                                <TextBlock Text="第 2 年" Style="{StaticResource SectionLabel}" Margin="12,0,6,0" />
+                                <TextBlock Text="第 3 年" Style="{StaticResource SectionLabel}" Margin="12,0,6,0" />
+                                <TextBlock Text="第 4 年" Style="{StaticResource SectionLabel}" Margin="12,0,6,0" />
+                                <TextBlock Text="第 5 年" Style="{StaticResource SectionLabel}" Margin="12,0,6,0" />
+                                <TextBlock Text="第 6 年" Style="{StaticResource SectionLabel}" Margin="12,0,6,0" />
+                                <TextBlock Text="第 7 年・安息年" Style="{StaticResource SectionLabel}"
+                                           Foreground="{StaticResource SelectionLabelBrush}" Margin="12,0,0,0" />
+                            </UniformGrid>
+                        </Grid>
+
+                        <ItemsControl x:Name="CalendarRowsHost" ItemsSource="{Binding CalendarRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="104" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,0,5">
+                                            <TextBlock Text="{Binding Number, StringFormat='第 {0} 輪'}"
+                                                       Style="{StaticResource SectionLabel}" FontSize="12.5" />
+                                            <TextBlock Text="{Binding Label}" Style="{StaticResource SubheadStrong}"
+                                                       FontSize="13" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Cells}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Rows="1" Columns="7" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Margin="0,0,6,5" Padding="12,8" CornerRadius="3"
+                                                            BorderThickness="1" ToolTip="{Binding DetailText}"
+                                                            Cursor="Hand"
+                                                            MouseLeftButtonUp="OnCalendarCellClick"
+                                                            MouseEnter="OnCalendarCellHover">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="Transparent" />
+                                                                <Setter Property="BorderBrush" Value="{StaticResource RuleBrush}" />
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                                    </Trigger>
+                                                                    <DataTrigger Binding="{Binding IsShmita}" Value="True">
+                                                                        <Setter Property="Background" Value="{StaticResource SelectionTintBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsTarget}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{StaticResource SelectionLabelBrush}" />
+                                                                        <Setter Property="BorderThickness" Value="2" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Grid>
+                                                            <!-- 小卡正在顯示這一年：左側磚紅細條，不是框，才不會和今年的框混淆。 -->
+                                                            <Border Width="3" HorizontalAlignment="Left"
+                                                                    Margin="-12,-8,0,-8" CornerRadius="3,0,0,3"
+                                                                    Background="{StaticResource AccentBrush}">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsFeastYear}" Value="True">
+                                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                            </Border>
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Number}"
+                                                                           FontFamily="{StaticResource TextFont}" FontSize="17">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                                <TextBlock Text="{Binding RangeText}" Style="{StaticResource Subhead}"
+                                                                           FontSize="10.5" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                                                <!-- 有記載的年份直接寫人物名；沒有資料時整行收起來。 -->
+                                                                <TextBlock Text="{Binding PersonLabel}" FontFamily="{StaticResource TextFont}"
+                                                                           FontSize="11.5" FontWeight="Bold"
+                                                                           Foreground="{StaticResource AccentBrush}"
+                                                                           Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                                                           TextWrapping="NoWrap" Cursor="Hand"
+                                                                           Tag="PersonLabel"
+                                                                           ToolTip="{Binding PersonTooltip}"
+                                                                           MouseLeftButtonUp="OnCalendarPersonLabelClick">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding HasPersons}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                                <!-- 自訂人物的生／歿：用不同顏色，和聖經人物分開。 -->
+                                                                <TextBlock Text="{Binding CustomPersonLabel}" FontFamily="{StaticResource TextFont}"
+                                                                           FontSize="11.5" FontWeight="SemiBold"
+                                                                           Foreground="{StaticResource CalendarCustomBrush}"
+                                                                           Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                                                           TextWrapping="NoWrap" Cursor="Hand"
+                                                                           Tag="PersonLabel"
+                                                                           ToolTip="{Binding CustomPersonTooltip}"
+                                                                           MouseLeftButtonUp="OnCalendarCustomPersonLabelClick">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding HasCustomPeople}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                                <!-- 這一年有幾筆事件：聖經大事＋世界歷史＋自訂；有自訂時換色。 -->
+                                                                <Border Cursor="Hand" Tag="EventLabel"
+                                                                        MouseLeftButtonUp="OnCalendarEventLabelClick"
+                                                                        HorizontalAlignment="Left" Margin="0,3,0,0"
+                                                                        Padding="6,2" CornerRadius="2"
+                                                                        BorderThickness="1">
+                                                                    <Border.ToolTip>
+                                                                        <ToolTip MaxWidth="360">
+                                                                            <TextBlock Text="{Binding EventTooltip}"
+                                                                                       FontFamily="{StaticResource UiFont}"
+                                                                                       FontSize="12.5" LineHeight="19"
+                                                                                       TextWrapping="Wrap" />
+                                                                        </ToolTip>
+                                                                    </Border.ToolTip>
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border">
+                                                                            <Setter Property="Background" Value="{StaticResource SelectionTintBrush}" />
+                                                                            <Setter Property="BorderBrush" Value="{StaticResource RuleBrush}" />
+                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding HasEvents}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding HasCustomEvents}" Value="True">
+                                                                                    <Setter Property="Background" Value="{StaticResource CalendarCustomTintBrush}" />
+                                                                                    <Setter Property="BorderBrush" Value="{StaticResource CalendarCustomBrush}" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                    <TextBlock Text="{Binding EventLabel}"
+                                                                               FontFamily="{StaticResource UiFont}" FontSize="11.5"
+                                                                               FontWeight="SemiBold"
+                                                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock">
+                                                                                <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding HasCustomEvents}" Value="True">
+                                                                                        <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                                                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </Border>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Border Grid.Row="3" BorderThickness="0,1,0,0" BorderBrush="{StaticResource RuleBrush}"
+                        Margin="0,6,0,0" Padding="0,8,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- 右下角：今年實際的西元起訖日，滑過格子還能看到逐年的月日。 -->
+                        <TextBlock Grid.Column="1" Style="{StaticResource StatusText}"
+                                   Text="{Binding CalendarTodayText}" VerticalAlignment="Bottom" />
+                    </Grid>
+                </Border>
+
+                <!-- 曆法內的人物清單：不離開曆法，選一筆事件就跳到那一年。
+                     抽屜自己吃掉滑鼠事件，點清單不會被外層當成「點表格空白」。 -->
+                <Border x:Name="PersonLookupPanel" Grid.Row="2" Panel.ZIndex="5"
+                        HorizontalAlignment="Right" VerticalAlignment="Stretch" Width="640"
+                        Background="{StaticResource PaperBrush}"
+                        BorderBrush="{StaticResource RuleBrush}" BorderThickness="1,0,0,0"
+                        RenderTransformOrigin="0,0"
+                        MouseLeftButtonDown="OnPersonLookupSurfaceClick"
+                        MouseMove="OnPersonLookupDragMove"
+                        MouseLeftButtonUp="OnPersonLookupDragEnd">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270"
+                                          Opacity="0.16" Color="{StaticResource CardShadowColor}" />
+                    </Border.Effect>
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="PersonLookupDrag" />
+                    </Border.RenderTransform>
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPersonLookupOpen}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+
+                    <Grid Margin="16,12,10,12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- 左緣可拉伸調寬；游標移到邊上會顯示磚紅細線。 -->
+                        <Thumb x:Name="PersonLookupResize" Grid.RowSpan="5" Panel.ZIndex="20"
+                               HorizontalAlignment="Left" VerticalAlignment="Stretch" Width="8"
+                               Margin="-16,0,0,0" Cursor="SizeWE"
+                               DragDelta="OnPersonLookupResizeDragDelta"
+                               AutomationProperties.Name="調整人物年表寬度">
+                            <Thumb.Template>
+                                <ControlTemplate TargetType="Thumb">
+                                    <Border Background="Transparent">
+                                        <Border x:Name="Grip" Width="1" HorizontalAlignment="Center"
+                                                Background="{StaticResource RuleBrush}" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Grip" Property="Width" Value="2" />
+                                            <Setter TargetName="Grip" Property="Background" Value="{StaticResource AccentBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Background="Transparent"
+                                        Cursor="SizeAll" MouseLeftButtonDown="OnPersonLookupHeaderMouseDown"
+                                        ToolTip="按住標題列可移動人物清單">
+                                <TextBlock Text="{Binding PersonPanelTitle}" FontFamily="{StaticResource TextFont}"
+                                           FontSize="19" Foreground="{StaticResource InkBrush}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="人物" Style="{StaticResource QuietButton}"
+                                        Click="OnPersonLivesClick" Margin="0,0,4,0"
+                                        ToolTip="生年、卒年與歷史事件" />
+                                <Button Content="年代圖" Style="{StaticResource QuietButton}"
+                                        Click="OnPersonChartClick" Margin="0,0,4,0"
+                                        ToolTip="把生年、卒年畫成橫向長條；長度就是享年" />
+                                <Button Content="事件" Style="{StaticResource QuietButton}"
+                                        Click="OnPersonEventsClick" Margin="0,0,4,0"
+                                        ToolTip="聖經可以推導出年代的族長事件" />
+                                <Button Content="歷史" Style="{StaticResource QuietButton}"
+                                        Click="OnPersonHistoryClick" Margin="0,0,4,0"
+                                        ToolTip="世界歷史重要時間點" />
+                                <Button Content="自訂" Style="{StaticResource QuietButton}"
+                                        Click="OnPersonCustomClick" Margin="0,0,4,0"
+                                        ToolTip="自己新增的人物與事件" />
+                                <Button Content="關閉" Style="{StaticResource QuietButton}"
+                                        Click="OnClosePersonLookupClick"
+                                        AutomationProperties.Name="關閉人物" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="{Binding PersonListCountText}"
+                                   Style="{StaticResource StatusText}" Margin="0,2,0,0" />
+
+                        <Grid Grid.Row="2" Margin="0,8,0,0" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding PersonFilterLabel}" Style="{StaticResource Subhead}" VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="1" Style="{StaticResource TextPicker}" Width="96" Margin="8,0,0,0"
+                                      ItemsSource="{Binding PersonPeriods}"
+                                      SelectedItem="{Binding SelectedPersonPeriod, Mode=TwoWay}"
+                                      SelectionChanged="OnPersonPeriodChanged"
+                                      AutomationProperties.Name="人物期別" />
+                            <TextBlock Grid.Column="2" Text="搜尋" Style="{StaticResource Subhead}"
+                                       VerticalAlignment="Center" Margin="16,0,0,0" />
+                            <TextBox Grid.Column="3" Style="{StaticResource YearBox}" Width="{x:Static sys:Double.NaN}"
+                                     MinWidth="90" Margin="8,0,0,0"
+                                     Tag="{Binding PersonSearchHint}"
+                                     Text="{Binding PersonQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="搜尋人物" />
+                        </Grid>
+
+                        <ScrollViewer x:Name="PersonListScroll" Grid.Row="3" Margin="0,8,8,0" VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer.Style>
+                                <Style TargetType="ScrollViewer">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPersonLivesOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ScrollViewer.Style>
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                            </ScrollViewer.Resources>
+                            <StackPanel>
+                                <Button Content="＋ 新增人物" Style="{StaticResource QuietButton}"
+                                        HorizontalAlignment="Left" Margin="0,0,0,8"
+                                        Click="OnAddPersonLifeClick" />
+                            <ItemsControl ItemsSource="{Binding PersonRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="3" Height="20" Background="{StaticResource AccentBrush}"
+                                                        CornerRadius="1.5" Margin="0,0,9,0"
+                                                        VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Text="{Binding PersonDisplay}"
+                                                               FontFamily="{StaticResource TextFont}"
+                                                               FontSize="18" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource InkBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Period}" Style="{StaticResource StatusText}"
+                                                               FontSize="12" Margin="0,1,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" HorizontalAlignment="Right">
+                                                    <TextBlock Text="{Binding AgeText}"
+                                                               FontFamily="{StaticResource TextFont}"
+                                                               FontSize="17" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource AccentBrush}"
+                                                               HorizontalAlignment="Right" />
+                                                    <controls:LifeSpanLinks Life="{Binding Life}"
+                                                                        Style="{StaticResource Subhead}"
+                                                                        FontSize="12.5" Margin="0,1,0,0"
+                                                                        HorizontalAlignment="Right"
+                                                                        YearClick="OnPersonLifeYearClick" />
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,2,0,0">
+                                                        <Button Content="編輯" Style="{StaticResource QuietButton}"
+                                                                MinWidth="0" MinHeight="0" Padding="4,0"
+                                                                Tag="{Binding Life}" Click="OnEditPersonLifeClick" />
+                                                        <Button Content="刪除" Style="{StaticResource QuietButton}"
+                                                                MinWidth="0" MinHeight="0" Padding="4,0" Margin="6,0,0,0"
+                                                                Tag="{Binding Life}" Click="OnDeletePersonLifeClick" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Grid>
+                                            <Grid Margin="0,6,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                                        CornerRadius="2" Padding="5,0"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding BasisText}" FontFamily="{StaticResource UiFont}"
+                                                               FontSize="10.5" Foreground="{StaticResource MutedInkBrush}" />
+                                                </Border>
+                                                <controls:ReferenceLinks Grid.Column="1"
+                                                                         Style="{StaticResource Subhead}" FontSize="13"
+                                                                         Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                         TextWrapping="Wrap"
+                                                                         Reference="{Binding Reference}"
+                                                                         LinkStyle="{StaticResource VerseLink}" />
+                                            </Grid>
+                                            <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                            <!-- 這個人的歷史事件：同一年合成一組，年份與經文都可直接點。 -->
+                                            <ItemsControl ItemsSource="{Binding EventGroups}" Margin="9,7,0,0"
+                                                          ItemTemplate="{StaticResource PersonEventYearGroupTemplate}">
+                                                <ItemsControl.Style>
+                                                    <Style TargetType="ItemsControl">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasEvents}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ItemsControl.Style>
+                                            </ItemsControl>
+                                            <Border Height="1" Background="{StaticResource RuleBrush}" Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 年代圖：橫條從出生畫到死亡，長度就是享年；只畫生年、卒年都有的人物。 -->
+                        <ScrollViewer x:Name="PersonChartScroll" Grid.Row="3" Margin="0,8,8,0" VerticalScrollBarVisibility="Auto"
+                                      HorizontalContentAlignment="Stretch">
+                            <ScrollViewer.Style>
+                                <Style TargetType="ScrollViewer">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPersonChartOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ScrollViewer.Style>
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                            </ScrollViewer.Resources>
+                            <StackPanel>
+                                <controls:LifespanChart Items="{Binding PersonList}"
+                                                        FontFamily="{StaticResource TextFont}"
+                                                        BarBrush="{StaticResource AccentBrush}"
+                                                        TakenBrush="{StaticResource TakenBrush}"
+                                                        TrackBrush="{StaticResource RuleBrush}"
+                                                        AxisBrush="{StaticResource PaperEdgeBrush}"
+                                                        TextBrush="{StaticResource InkBrush}"
+                                                        MutedBrush="{StaticResource MutedInkBrush}" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 聖經事件：只列得出 AM 的族長事件；可跳曆法或直接讀整章。 -->
+                        <ScrollViewer x:Name="PersonEventScroll" Grid.Row="3" Margin="0,8,8,0" VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer.Style>
+                                <Style TargetType="ScrollViewer">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPersonEventsOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ScrollViewer.Style>
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                            </ScrollViewer.Resources>
+                            <StackPanel>
+                                <Button Content="＋ 新增聖經事件" Style="{StaticResource QuietButton}"
+                                        HorizontalAlignment="Left" Margin="0,0,0,8"
+                                        Click="OnAddSacredEventClick" />
+                            <ItemsControl ItemsSource="{Binding PersonEventList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource RuleBrush}"
+                                                Padding="0,9">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <TextBlock Text="{Binding Title}" FontFamily="{StaticResource TextFont}"
+                                                               FontSize="16.5" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource InkBrush}"
+                                                               TextWrapping="Wrap" Margin="0,0,76,0" />
+                                                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                        <TextBlock HorizontalAlignment="Right">
+                                                            <Hyperlink Style="{StaticResource YearLink}"
+                                                                       FontSize="14" Tag="{Binding}"
+                                                                       Click="OnSacredEventYearClick">
+                                                                <Run Text="{Binding HebrewYearText, Mode=OneWay}" />
+                                                            </Hyperlink>
+                                                        </TextBlock>
+                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,2,0,0">
+                                                            <Button Content="編輯" Style="{StaticResource QuietButton}"
+                                                                    MinWidth="0" MinHeight="0" Padding="4,0"
+                                                                    Tag="{Binding}" Click="OnEditSacredEventClick" />
+                                                            <Button Content="刪除" Style="{StaticResource QuietButton}"
+                                                                    MinWidth="0" MinHeight="0" Padding="4,0" Margin="6,0,0,0"
+                                                                    Tag="{Binding}" Click="OnDeleteSacredEventClick" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                    <TextBlock Text="{Binding Period}"
+                                                               Style="{StaticResource StatusText}" FontSize="12.5" />
+                                                    <Border BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                                            CornerRadius="2" Padding="5,0" Margin="8,0,0,0"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding BasisText}" FontFamily="{StaticResource UiFont}"
+                                                                   FontSize="10.5" Foreground="{StaticResource MutedInkBrush}" />
+                                                    </Border>
+                                                    <controls:ReferenceLinks Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                             Reference="{Binding Reference}"
+                                                                             LinkStyle="{StaticResource VerseLink}" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}"
+                                                           FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 世界歷史：年份是西元，旁邊附對應的希伯來年；可跳曆法。 -->
+                        <ScrollViewer x:Name="PersonHistoryScroll" Grid.Row="3" Margin="0,8,8,0" VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer.Style>
+                                <Style TargetType="ScrollViewer">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPersonHistoryOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ScrollViewer.Style>
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                            </ScrollViewer.Resources>
+                            <StackPanel>
+                                <Button Content="＋ 新增世界歷史事件" Style="{StaticResource QuietButton}"
+                                        HorizontalAlignment="Left" Margin="0,0,0,8"
+                                        Click="OnAddWorldEventClick" />
+                            <ItemsControl ItemsSource="{Binding WorldHistoryList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,12">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="3" Height="22" Background="{StaticResource SelectionLabelBrush}"
+                                                        CornerRadius="1.5" Margin="0,0,9,0"
+                                                        VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Text="{Binding Event}" FontFamily="{StaticResource TextFont}"
+                                                               FontSize="16.5" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource InkBrush}"
+                                                               TextWrapping="Wrap" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                                                CornerRadius="2" Padding="5,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Category}" FontFamily="{StaticResource UiFont}"
+                                                                       FontSize="10.5" Foreground="{StaticResource MutedInkBrush}" />
+                                                        </Border>
+                                                        <TextBlock Style="{StaticResource Subhead}"
+                                                                   FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                            <Hyperlink Style="{StaticResource YearLink}"
+                                                                       Tag="{Binding}"
+                                                                       Click="OnWorldEventYearClick">
+                                                                <Run Text="{Binding HebrewYearText, Mode=OneWay}" />
+                                                            </Hyperlink>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" HorizontalAlignment="Right" Margin="8,0,0,0">
+                                                    <TextBlock HorizontalAlignment="Right">
+                                                        <Hyperlink Style="{StaticResource YearLink}"
+                                                                   FontFamily="{StaticResource TextFont}"
+                                                                   FontSize="15" FontWeight="SemiBold"
+                                                                   Tag="{Binding}"
+                                                                   Click="OnWorldEventYearClick">
+                                                            <Run Text="{Binding YearText, Mode=OneWay}" />
+                                                        </Hyperlink>
+                                                    </TextBlock>
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+                                                        <Button Content="編輯" Style="{StaticResource QuietButton}"
+                                                                Tag="{Binding}" Click="OnEditWorldEventClick" />
+                                                        <Button Content="刪除" Style="{StaticResource QuietButton}"
+                                                                Tag="{Binding}" Click="OnDeleteWorldEventClick" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                            <Border Height="1" Background="{StaticResource RuleBrush}" Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 自訂：人物與事件分開；人物有生、歿兩個日期，事件像世界歷史。 -->
+                        <ScrollViewer x:Name="PersonCustomScroll" Grid.Row="3" Margin="0,8,8,0"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer.Style>
+                                <Style TargetType="ScrollViewer">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPersonCustomOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ScrollViewer.Style>
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                            </ScrollViewer.Resources>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <Button Content="人物" Click="OnCustomPeopleClick">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource QuietButton}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCustomPeopleView}" Value="True">
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <Button Content="事件" Margin="6,0,0,0" Click="OnCustomEventsClick">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource QuietButton}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCustomEventsView}" Value="True">
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                        <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </StackPanel>
+
+                                <!-- 自訂人物：姓名、生日期、歿日期。 -->
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCustomPeopleView}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <Button Content="＋ 新增人物" Style="{StaticResource QuietButton}"
+                                            HorizontalAlignment="Left" Margin="0,0,0,8"
+                                            Click="OnAddCustomPersonClick" />
+                                    <ItemsControl ItemsSource="{Binding CustomPersonList}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource RuleBrush}"
+                                                        Padding="0,10">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontFamily="{StaticResource TextFont}"
+                                                                       FontSize="17.5" FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource InkBrush}"
+                                                                       TextWrapping="Wrap" />
+                                                                                                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                                    <TextBlock Style="{StaticResource Subhead}" FontSize="13">
+                                                                        <Run Text="生 " />
+                                                                        <Hyperlink Style="{StaticResource YearLink}" Tag="{Binding}" Click="OnCustomPersonBirthClick">
+                                                                            <Run Text="{Binding BirthText, Mode=OneWay}" />
+                                                                        </Hyperlink>
+                                                                        <Run Text="{Binding BirthHebrewText, Mode=OneWay}" />
+                                                                    </TextBlock>
+                                                                    <TextBlock FontSize="13" Margin="12,0,0,0">
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Subhead}">
+                                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding HasDeath}" Value="False">
+                                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                        <Run Text="歿 " />
+                                                                        <Hyperlink Style="{StaticResource YearLink}" Tag="{Binding}" Click="OnCustomPersonDeathClick">
+                                                                            <Run Text="{Binding DeathText, Mode=OneWay}" />
+                                                                        </Hyperlink>
+                                                                        <Run Text="{Binding DeathHebrewText, Mode=OneWay}" />
+                                                                    </TextBlock>
+                                                                </StackPanel>
+                                                            <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}"
+                                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                            <ItemsControl ItemsSource="{Binding Events}" Margin="0,5,0,0">
+                                                                <ItemsControl.Style>
+                                                                    <Style TargetType="ItemsControl">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding HasEvents}" Value="False">
+                                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </ItemsControl.Style>
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Grid Margin="0,3,0,0">
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="*" />
+                                                                                <ColumnDefinition Width="Auto" />
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <TextBlock TextWrapping="Wrap" ToolTip="{Binding Note}">
+                                                                                <Hyperlink Style="{StaticResource YearLink}"
+                                                                                           Tag="{Binding}"
+                                                                                           Click="OnCustomPersonEventYearClick">
+                                                                                    <Run Text="{Binding DateText, Mode=OneWay}" />
+                                                                                </Hyperlink>
+                                                                                <Run Text="　" />
+                                                                                <Run Text="{Binding Title, Mode=OneWay}"
+                                                                                     FontFamily="{StaticResource TextFont}"
+                                                                                     FontSize="13.5"
+                                                                                     Foreground="{StaticResource InkBrush}" />
+                                                                            </TextBlock>
+                                                                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                                                        VerticalAlignment="Top" Margin="8,0,0,0">
+                                                                                <Button Content="編輯" Style="{StaticResource QuietButton}"
+                                                                                        Tag="{Binding}" Click="OnEditCustomPersonEventClick"
+                                                                                        ToolTip="修改這個人物事件" />
+                                                                                <Button Content="刪除" Style="{StaticResource QuietButton}"
+                                                                                        Margin="6,0,0,0" Tag="{Binding}"
+                                                                                        Click="OnDeleteCustomPersonEventClick"
+                                                                                        ToolTip="刪除這個人物事件" />
+                                                                            </StackPanel>
+                                                                        </Grid>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                                    VerticalAlignment="Top" Margin="8,0,0,0">
+                                                            <Button Content="＋ 事件" Style="{StaticResource QuietButton}"
+                                                                    Tag="{Binding}" Click="OnAddCustomPersonEventClick"
+                                                                    ToolTip="替這位人物加一筆年＋事件" />
+                                                            <Button Content="編輯" Style="{StaticResource QuietButton}"
+                                                                    Margin="6,0,0,0" Tag="{Binding}" Click="OnEditCustomPersonClick"
+                                                                    ToolTip="修改姓名、生日期、歿日期或備註" />
+                                                            <Button Content="刪除" Style="{StaticResource QuietButton}"
+                                                                    Margin="6,0,0,0" Tag="{Binding}"
+                                                                    Click="OnDeleteCustomPersonClick"
+                                                                    ToolTip="從自訂人物刪除這一筆" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- 自訂事件：像世界歷史，不屬於人物。 -->
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCustomEventsView}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <Button Content="＋ 新增事件" Style="{StaticResource QuietButton}"
+                                            HorizontalAlignment="Left" Margin="0,0,0,8"
+                                            Click="OnAddCustomEventClick" />
+                                    <ItemsControl ItemsSource="{Binding CustomEventList}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource RuleBrush}"
+                                                        Padding="0,10">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}" FontFamily="{StaticResource TextFont}"
+                                                                       FontSize="17" FontWeight="SemiBold"
+                                                                       Foreground="{StaticResource InkBrush}"
+                                                                       TextWrapping="Wrap" />
+                                                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                                <TextBlock VerticalAlignment="Center">
+                                                                    <Hyperlink Style="{StaticResource YearLink}"
+                                                                               FontSize="14" Tag="{Binding}"
+                                                                               Click="OnCustomEventYearClick">
+                                                                        <Run Text="{Binding DateText, Mode=OneWay}" />
+                                                                    </Hyperlink>
+                                                                </TextBlock>
+                                                                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center">
+                                                                    <Hyperlink Style="{StaticResource VerseLink}"
+                                                                               Tag="{Binding}"
+                                                                               Click="OnCustomEventYearClick">
+                                                                        <Run Text="{Binding HebrewYearText, Mode=OneWay}" />
+                                                                    </Hyperlink>
+                                                                </TextBlock>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}"
+                                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                                    VerticalAlignment="Top" Margin="8,0,0,0">
+                                                            <Button Content="編輯" Style="{StaticResource QuietButton}"
+                                                                    Tag="{Binding}" Click="OnEditCustomEventClick"
+                                                                    ToolTip="修改事件、日期或備註" />
+                                                            <Button Content="刪除" Style="{StaticResource QuietButton}"
+                                                                    Margin="6,0,0,0" Tag="{Binding}"
+                                                                    Click="OnDeleteCustomEventClick"
+                                                                    ToolTip="從自訂事件刪除這一筆" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- 自訂人物表單。 -->
+                        <Grid Grid.Row="1" Grid.RowSpan="3" Panel.ZIndex="6"
+                              Background="{StaticResource PaperBrush}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCustomPersonFormOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <StackPanel Margin="0,10,8,0">
+                                <TextBlock Text="{Binding CustomPersonFormTitle}" FontFamily="{StaticResource TextFont}"
+                                           FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <TextBlock Text="姓名" Style="{StaticResource Subhead}" Margin="0,12,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding CustomPersonName, UpdateSourceTrigger=PropertyChanged}" Tag="姓名" />
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <TextBlock Text="生日期" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <DatePicker Style="{StaticResource DatePickerBox}"
+                                                    SelectedDate="{Binding CustomPersonBirthValue, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <TextBlock Text="歿日期（可留空）" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <DatePicker Style="{StaticResource DatePickerBox}"
+                                                    SelectedDate="{Binding CustomPersonDeathValue, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="備註（可空白）" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="14" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding CustomPersonNote, UpdateSourceTrigger=PropertyChanged}" Tag="備註"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                         VerticalScrollBarVisibility="Auto" />
+                                <TextBlock Text="{Binding CustomFormError}" Foreground="{StaticResource AccentBrush}"
+                                           FontFamily="{StaticResource UiFont}" FontSize="12.5"
+                                           TextWrapping="Wrap" Margin="0,10,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasCustomFormError}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button Content="儲存" Style="{StaticResource QuietButton}"
+                                            Click="OnSaveCustomPersonClick" />
+                                    <Button Content="取消" Style="{StaticResource QuietButton}"
+                                            Click="OnCancelCustomPersonClick" Margin="6,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 人物表單：姓名、別名、期別、生年、卒年、享年、經文、備註。 -->
+                        <Grid Grid.Row="1" Grid.RowSpan="3" Panel.ZIndex="9"
+                              Background="{StaticResource PaperBrush}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPersonLifeFormOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <StackPanel Margin="0,10,8,0">
+                                <TextBlock Text="{Binding PersonLifeFormTitle}" FontFamily="{StaticResource TextFont}"
+                                           FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <TextBlock Text="姓名" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                                 Text="{Binding PersonLifeName, UpdateSourceTrigger=PropertyChanged}" Tag="例如 挪亞" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <TextBlock Text="別名（可空白）" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                                 Text="{Binding PersonLifeAlias, UpdateSourceTrigger=PropertyChanged}" Tag="別名" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="8,0,0,0">
+                                        <TextBlock Text="期別" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <ComboBox Style="{StaticResource TextPicker}" FontSize="14" Width="104" HorizontalAlignment="Left"
+                                                  ItemsSource="{Binding PersonLifePeriods}"
+                                                  SelectedItem="{Binding PersonLifePeriod, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <TextBlock Text="生年（AM）" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                                 Text="{Binding PersonLifeBirth, UpdateSourceTrigger=PropertyChanged}" Tag="可空白" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <TextBlock Text="卒年（AM）" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                                 Text="{Binding PersonLifeDeath, UpdateSourceTrigger=PropertyChanged}" Tag="可空白" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="8,0,0,0">
+                                        <TextBlock Text="享年" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                                 Text="{Binding PersonLifeAge, UpdateSourceTrigger=PropertyChanged}" Tag="可空白" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="經文（可空白）" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding PersonLifeReference, UpdateSourceTrigger=PropertyChanged}" Tag="例如 創 5:3；路 3:23" />
+                                <TextBlock Text="備註（可空白）" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="14" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding PersonLifeNote, UpdateSourceTrigger=PropertyChanged}" Tag="備註"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56"
+                                         VerticalScrollBarVisibility="Auto" />
+
+                                <!-- 這個人自己的事件：在這裡新增、編輯、刪除，人物清單不再逐筆放按鈕。 -->
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CanEditPersonEvents}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="事件" Style="{StaticResource Subhead}" VerticalAlignment="Center" />
+                                        <Button Content="＋ 新增事件" Style="{StaticResource QuietButton}"
+                                                MinHeight="0" Padding="6,1" Margin="10,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Click="OnAddPersonLifeEventClick" />
+                                    </StackPanel>
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding PersonLifeEvents}" Margin="0,2,0,0">
+                                    <ItemsControl.Style>
+                                        <Style TargetType="ItemsControl">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CanEditPersonEvents}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ItemsControl.Style>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="0,1,0,1">
+                                                <TextBlock Width="66" VerticalAlignment="Center">
+                                                    <Hyperlink Style="{StaticResource YearLink}"
+                                                               Tag="{Binding}"
+                                                               Click="OnPersonEventYearClick">
+                                                        <Run Text="{Binding HebrewYearText, Mode=OneWay}" />
+                                                    </Hyperlink>
+                                                </TextBlock>
+                                                <controls:ReferenceLinks TextWrapping="Wrap" VerticalAlignment="Center"
+                                                                         MaxWidth="300" ToolTip="{Binding Note}"
+                                                                         Prefix="{Binding Event}"
+                                                                         PrefixGap=" "
+                                                                         Reference="{Binding Reference}"
+                                                                         LinkStyle="{StaticResource VerseLink}"
+                                                                         FontFamily="{StaticResource TextFont}"
+                                                                         FontSize="13.5"
+                                                                         Foreground="{StaticResource InkBrush}" />
+                                                <Button Content="編輯" Style="{StaticResource QuietButton}"
+                                                        MinWidth="0" MinHeight="0" Padding="4,0" Margin="6,0,0,0"
+                                                        VerticalAlignment="Center"
+                                                        Tag="{Binding}" Click="OnEditPersonalEventClick" />
+                                                <Button Content="刪除" Style="{StaticResource QuietButton}"
+                                                        MinWidth="0" MinHeight="0" Padding="4,0" Margin="2,0,0,0"
+                                                        VerticalAlignment="Center"
+                                                        Tag="{Binding}" Click="OnDeletePersonalEventClick" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="這個人還沒有事件" FontFamily="{StaticResource UiFont}"
+                                           FontSize="12.5" Foreground="{StaticResource MutedInkBrush}"
+                                           Margin="0,3,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding CanEditPersonEvents}" Value="True" />
+                                                        <Condition Binding="{Binding HasPersonLifeEvents}" Value="False" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+
+                                <TextBlock Text="{Binding PersonLifeFormError}" Foreground="{StaticResource AccentBrush}"
+                                           FontFamily="{StaticResource UiFont}" FontSize="12.5"
+                                           TextWrapping="Wrap" Margin="0,10,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasPersonLifeFormError}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button Content="儲存" Style="{StaticResource QuietButton}"
+                                            Click="OnSavePersonLifeClick" />
+                                    <Button Content="取消" Style="{StaticResource QuietButton}"
+                                            Click="OnCancelPersonLifeClick" Margin="6,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 聖經事件表單：期別、事件、希伯來年、依據、經文、備註；
+                             人物自己的事件沿用同一張表單，改成顯示人物欄。
+                             ZIndex 要比人物表單（9）高，才會疊在上面。 -->
+                        <Grid Grid.Row="1" Grid.RowSpan="3" Panel.ZIndex="10"
+                              Background="{StaticResource PaperBrush}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSacredEventFormOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer.Resources>
+                                    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                                </ScrollViewer.Resources>
+                            <StackPanel Margin="0,10,8,0">
+                                <TextBlock Text="{Binding SacredEventFormTitle}" FontFamily="{StaticResource TextFont}"
+                                           FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- 人物事件：人物已經由「修改人物」決定，唯讀顯示並佔滿整列。 -->
+                                    <StackPanel Grid.Column="0" Grid.ColumnSpan="2" Margin="0,0,8,0">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsPersonalEventForm}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="人物" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBlock Text="{Binding SacredEventPerson}" FontFamily="{StaticResource UiFont}"
+                                                   FontSize="15" Foreground="{StaticResource InkBrush}"
+                                                   Margin="0,4,0,2" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSacredEventFieldsVisible}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="期別" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <ComboBox Style="{StaticResource TextPicker}" FontSize="14" Width="104" HorizontalAlignment="Left"
+                                                  ItemsSource="{Binding SacredEventPeriods}"
+                                                  SelectedItem="{Binding SacredEventPeriod, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSacredEventFieldsVisible}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <TextBlock Text="依據" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <ComboBox Style="{StaticResource TextPicker}" FontSize="14" Width="104" HorizontalAlignment="Left"
+                                                  ItemsSource="{Binding SacredEventBases}"
+                                                  SelectedItem="{Binding SacredEventBasis, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="事件" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding SacredEventTitle, UpdateSourceTrigger=PropertyChanged}" Tag="例如 洪水" />
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <TextBlock Text="希伯來年" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                                 Text="{Binding SacredEventYear, UpdateSourceTrigger=PropertyChanged}" Tag="例如 1656" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <TextBlock Text="經文" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                                 Text="{Binding SacredEventReference, UpdateSourceTrigger=PropertyChanged}" Tag="例如 創 7:6；創 8:4" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="備註（可空白）" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="14" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding SacredEventNote, UpdateSourceTrigger=PropertyChanged}" Tag="備註"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56"
+                                         VerticalScrollBarVisibility="Auto" />
+                                <TextBlock Text="{Binding SacredEventFormError}" Foreground="{StaticResource AccentBrush}"
+                                           FontFamily="{StaticResource UiFont}" FontSize="12.5"
+                                           TextWrapping="Wrap" Margin="0,10,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasSacredEventFormError}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                            </ScrollViewer>
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,12,0,0">
+                                <Button Content="儲存" Style="{StaticResource QuietButton}"
+                                        Click="OnSaveSacredEventClick" />
+                                <Button Content="取消" Style="{StaticResource QuietButton}"
+                                        Click="OnCancelSacredEventClick" Margin="6,0,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 世界歷史表單：事件、分類、西元年、備註。 -->
+                        <Grid Grid.Row="1" Grid.RowSpan="3" Panel.ZIndex="7"
+                              Background="{StaticResource PaperBrush}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsWorldEventFormOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <StackPanel Margin="0,10,8,0">
+                                <TextBlock Text="{Binding WorldEventFormTitle}" FontFamily="{StaticResource TextFont}"
+                                           FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <TextBlock Text="事件" Style="{StaticResource Subhead}" Margin="0,12,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding WorldEventTitle, UpdateSourceTrigger=PropertyChanged}" Tag="事件名稱" />
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <TextBlock Text="分類" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <ComboBox Style="{StaticResource TextPicker}" FontSize="14" Width="96" HorizontalAlignment="Left"
+                                                  ItemsSource="{Binding WorldHistoryCategories}"
+                                                  SelectedItem="{Binding WorldEventCategory, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                        <TextBlock Text="西元年" Style="{StaticResource Subhead}" Margin="0,0,0,4" />
+                                        <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                                 Text="{Binding WorldEventYear, UpdateSourceTrigger=PropertyChanged}" Tag="例如 1945 或 前539" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="備註（可空白）" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="14" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding WorldEventNote, UpdateSourceTrigger=PropertyChanged}" Tag="備註"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                         VerticalScrollBarVisibility="Auto" />
+                                <TextBlock Text="{Binding WorldEventFormError}" Foreground="{StaticResource AccentBrush}"
+                                           FontFamily="{StaticResource UiFont}" FontSize="12.5"
+                                           TextWrapping="Wrap" Margin="0,10,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasWorldEventFormError}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button Content="儲存" Style="{StaticResource QuietButton}"
+                                            Click="OnSaveWorldEventClick" />
+                                    <Button Content="取消" Style="{StaticResource QuietButton}"
+                                            Click="OnCancelWorldEventClick" Margin="6,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 自訂人物的事件表單：年＋事件說明。 -->
+                        <Grid Grid.Row="1" Grid.RowSpan="3" Panel.ZIndex="6"
+                              Background="{StaticResource PaperBrush}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCustomPersonEventFormOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <StackPanel Margin="0,10,8,0">
+                                <TextBlock Text="{Binding CustomPersonEventFormTitle}" FontFamily="{StaticResource TextFont}"
+                                           FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <TextBlock Text="{Binding CustomPersonEventPerson}" FontFamily="{StaticResource TextFont}"
+                                           FontSize="15" Foreground="{StaticResource CustomBrush}"
+                                           Margin="0,4,0,0" />
+                                <TextBlock Text="事件" Style="{StaticResource Subhead}" Margin="0,12,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding CustomPersonEventTitle, UpdateSourceTrigger=PropertyChanged}" Tag="例如：結婚、搬家" />
+                                <TextBlock Text="日期" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <DatePicker Style="{StaticResource DatePickerBox}"
+                                            SelectedDate="{Binding CustomPersonEventDateValue, Mode=TwoWay}" />
+                                <TextBlock Text="備註（可空白）" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="14" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding CustomPersonEventNote, UpdateSourceTrigger=PropertyChanged}" Tag="備註"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                         VerticalScrollBarVisibility="Auto" />
+                                <TextBlock Text="{Binding CustomFormError}" Foreground="{StaticResource AccentBrush}"
+                                           FontFamily="{StaticResource UiFont}" FontSize="12.5"
+                                           TextWrapping="Wrap" Margin="0,10,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasCustomFormError}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button Content="儲存" Style="{StaticResource QuietButton}"
+                                            Click="OnSaveCustomPersonEventClick" />
+                                    <Button Content="取消" Style="{StaticResource QuietButton}"
+                                            Click="OnCancelCustomPersonEventClick" Margin="6,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 自訂事件表單。 -->
+                        <Grid Grid.Row="1" Grid.RowSpan="3" Panel.ZIndex="6"
+                              Background="{StaticResource PaperBrush}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCustomEventFormOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <StackPanel Margin="0,10,8,0">
+                                <TextBlock Text="{Binding CustomEventFormTitle}" FontFamily="{StaticResource TextFont}"
+                                           FontSize="18" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <TextBlock Text="事件" Style="{StaticResource Subhead}" Margin="0,12,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="15" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding CustomEventTitle, UpdateSourceTrigger=PropertyChanged}" Tag="例如：搬家" />
+                                <TextBlock Text="日期" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <DatePicker Style="{StaticResource DatePickerBox}"
+                                            SelectedDate="{Binding CustomEventDateValue, Mode=TwoWay}" />
+                                <TextBlock Text="備註（可空白）" Style="{StaticResource Subhead}" Margin="0,10,0,4" />
+                                <TextBox Style="{StaticResource YearBox}" FontSize="14" Width="Auto" HorizontalAlignment="Stretch"
+                                         Text="{Binding CustomEventNote, UpdateSourceTrigger=PropertyChanged}" Tag="備註"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64"
+                                         VerticalScrollBarVisibility="Auto" />
+                                <TextBlock Text="{Binding CustomFormError}" Foreground="{StaticResource AccentBrush}"
+                                           FontFamily="{StaticResource UiFont}" FontSize="12.5"
+                                           TextWrapping="Wrap" Margin="0,10,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasCustomFormError}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button Content="儲存" Style="{StaticResource QuietButton}"
+                                            Click="OnSaveCustomEventClick" />
+                                    <Button Content="取消" Style="{StaticResource QuietButton}"
+                                            Click="OnCancelCustomEventClick" Margin="6,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- 刪除確認：蓋住整個人物面板；面板搬進獨立視窗時也跟著走。
+                             沒按「刪除」之前不動資料。 -->
+                        <Grid Grid.RowSpan="5" Panel.ZIndex="30" Background="{StaticResource ScrimBrush}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsDeleteConfirmOpen}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Border Background="{StaticResource PaperBrush}" BorderBrush="{StaticResource RuleBrush}"
+                                    BorderThickness="1" Padding="20,16" MaxWidth="400"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270"
+                                                      Opacity="0.16" Color="{StaticResource CardShadowColor}" />
+                                </Border.Effect>
+                                <StackPanel>
+                                    <TextBlock Text="刪除確認" FontFamily="{StaticResource TextFont}"
+                                               FontSize="17" FontWeight="SemiBold"
+                                               Foreground="{StaticResource InkBrush}" />
+                                    <TextBlock Text="{Binding DeleteConfirmMessage}" FontFamily="{StaticResource UiFont}"
+                                               FontSize="13.5" Foreground="{StaticResource InkBrush}"
+                                               TextWrapping="Wrap" Margin="0,10,0,0" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                        <Button Content="刪除" Style="{StaticResource QuietButton}"
+                                                Foreground="{StaticResource AccentBrush}"
+                                                Click="OnConfirmDeleteClick" />
+                                        <Button Content="取消" Style="{StaticResource QuietButton}"
+                                                Click="OnCancelDeleteClick" Margin="6,0,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- 節期小卡：開著時跟著滑鼠所在的年份走，不給拖移。
+                     圖層本身不畫底，空白處仍會穿透到後面的年格。 -->
+                <Grid x:Name="FeastLayer" Grid.Row="0" Grid.RowSpan="5" Visibility="Collapsed">
+                    <Border x:Name="FeastCard" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Width="460" Background="{StaticResource PaperBrush}"
+                            BorderBrush="{StaticResource PaperEdgeBrush}" BorderThickness="1">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270"
+                                              Opacity="0.16" Color="{StaticResource CardShadowColor}" />
+                        </Border.Effect>
+                        <StackPanel>
+                            <!-- 頂端磚紅細條：一看就是浮起來的紙卡，不是年份框。 -->
+                            <Border Height="3" Background="{StaticResource AccentBrush}" />
+                            <StackPanel Margin="16,12,16,14">
+                                <TextBlock Text="{Binding CalendarFeastTitle}"
+                                           FontFamily="{StaticResource TextFont}" FontSize="20"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <TextBlock Text="{Binding CalendarFeastRangeText}" Style="{StaticResource Subhead}"
+                                           FontSize="11.5" Margin="0,2,0,0" />
+                                <Border Height="1" Background="{StaticResource RuleBrush}" Margin="0,10,0,0" />
+                                <ItemsControl ItemsSource="{Binding CalendarFeasts}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,14,5">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Name}" FontFamily="{StaticResource TextFont}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="FontSize" Value="14" />
+                                                            <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsBiblical}" Value="False">
+                                                                    <Setter Property="Foreground" Value="{StaticResource MutedInkBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Grid.Column="1" Text="{Binding DateText}"
+                                                           Style="{StaticResource Subhead}" FontSize="12.5"
+                                                           HorizontalAlignment="Right" Margin="8,0,0,0" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Style="{StaticResource StatusText}" TextWrapping="Wrap" Margin="0,7,0,0"
+                                           FontSize="10.5"
+                                           Text="光明節、普珥節為拉比節期；其餘依利未記 23 章。" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 人物卡：跟節期卡分開，字比較大；點年格裡的人物名打開。
+                     同一個人的事件放在同一組；人物卡可拖移。 -->
+                <Grid x:Name="PersonLayer" Grid.Row="0" Grid.RowSpan="5" Visibility="Collapsed">
+                    <Border x:Name="PersonCard" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Width="520" Background="{StaticResource PaperBrush}"
+                            BorderBrush="{StaticResource PaperEdgeBrush}" BorderThickness="1"
+                            MouseLeftButtonDown="OnCardDragStart"
+                            MouseMove="OnCardDragMove"
+                            MouseLeftButtonUp="OnCardDragEnd">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270"
+                                              Opacity="0.16" Color="{StaticResource CardShadowColor}" />
+                        </Border.Effect>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" Height="3" Background="{StaticResource AccentBrush}" />
+
+                            <StackPanel Grid.Row="1" Margin="18,14,18,0" Cursor="SizeAll"
+                                        Background="Transparent">
+                                <Grid>
+                                    <TextBlock Text="{Binding CalendarPersonTitle}"
+                                               FontFamily="{StaticResource TextFont}" FontSize="21"
+                                               Foreground="{StaticResource InkBrush}"
+                                               TextWrapping="Wrap" Margin="0,0,56,0" />
+                                    <Button Content="關閉" Style="{StaticResource QuietButton}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top"
+                                            Padding="2,2" MinWidth="0" MinHeight="0"
+                                            Cursor="Hand"
+                                            Click="OnClosePersonCardClick"
+                                            AutomationProperties.Name="關閉人物卡" />
+                                </Grid>
+                                <TextBlock Text="{Binding CalendarFeastRangeText}" Style="{StaticResource Subhead}"
+                                           FontSize="12.5" Margin="0,2,0,0" />
+                                <Border Height="1" Background="{StaticResource RuleBrush}" Margin="0,10,0,0" />
+                            </StackPanel>
+
+                            <!-- 人物多時卡片不長出視窗；清單自己捲，標題與頁尾固定。 -->
+                            <ScrollViewer Grid.Row="2" Margin="18,0,8,0" VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer.Resources>
+                                    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                                </ScrollViewer.Resources>
+                                <StackPanel>
+                                <ItemsControl ItemsSource="{Binding CalendarPeople}" Margin="0,2,10,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource RuleBrush}"
+                                                    Padding="0,10">
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Border Width="3" Height="20" Background="{StaticResource AccentBrush}"
+                                                                CornerRadius="1.5" Margin="0,0,8,0"
+                                                                VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding PersonDisplay}"
+                                                                   FontFamily="{StaticResource TextFont}"
+                                                                   FontSize="17.5" FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource InkBrush}"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                                                CornerRadius="2" Padding="6,1" Margin="7,0,0,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding BasisText}" FontFamily="{StaticResource UiFont}"
+                                                                       FontSize="11.5" Foreground="{StaticResource MutedInkBrush}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <ItemsControl ItemsSource="{Binding Events}" Margin="0,4,0,0">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <controls:ReferenceLinks TextWrapping="Wrap" Margin="0,2,0,0"
+                                                                                         ToolTip="{Binding Note}"
+                                                                                         Prefix="{Binding CalendarEventText}"
+                                                                                         Reference="{Binding Reference}"
+                                                                                         LinkStyle="{StaticResource VerseLink}"
+                                                                                         FontFamily="{StaticResource TextFont}"
+                                                                                         FontSize="14.5"
+                                                                                         Foreground="{StaticResource InkBrush}" />
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <ItemsControl ItemsSource="{Binding CalendarCustomPeople}" Margin="0,2,10,0">
+                                    <ItemsControl.Style>
+                                        <Style TargetType="ItemsControl">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CalendarHasCustomPeople}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ItemsControl.Style>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource RuleBrush}"
+                                                    Padding="0,10">
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Border Width="3" Height="20" Background="{StaticResource AccentBrush}"
+                                                                CornerRadius="1.5" Margin="0,0,8,0"
+                                                                VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontFamily="{StaticResource TextFont}"
+                                                                   FontSize="17.5" FontWeight="SemiBold"
+                                                                   Foreground="{StaticResource InkBrush}"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                                                CornerRadius="2" Padding="6,1" Margin="7,0,0,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="自訂" FontFamily="{StaticResource UiFont}"
+                                                                       FontSize="11.5" Foreground="{StaticResource MutedInkBrush}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                        <TextBlock Style="{StaticResource Subhead}" FontSize="13">
+                                                            <Run Text="生 " />
+                                                            <Run Text="{Binding BirthText, Mode=OneWay}" />
+                                                            <Run Text=" " />
+                                                            <Run Text="{Binding BirthHebrewText, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                        <TextBlock FontSize="13" Margin="12,0,0,0">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Subhead}">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasDeath}" Value="False">
+                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                            <Run Text="歿 " />
+                                                            <Run Text="{Binding DeathText, Mode=OneWay}" />
+                                                            <Run Text=" " />
+                                                            <Run Text="{Binding DeathHebrewText, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}"
+                                                               FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                    <ItemsControl ItemsSource="{Binding Person.Events}" Margin="0,4,0,0">
+                                                        <ItemsControl.Style>
+                                                            <Style TargetType="ItemsControl">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Person.HasEvents}" Value="False">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ItemsControl.Style>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock TextWrapping="Wrap" Margin="0,2,0,0"
+                                                                           ToolTip="{Binding Note}">
+                                                                    <Run Text="{Binding DateText, Mode=OneWay}"
+                                                                         FontFamily="{StaticResource UiFont}"
+                                                                         FontSize="11.5"
+                                                                         Foreground="{StaticResource AccentBrush}" />
+                                                                    <Run Text="　" />
+                                                                    <Run Text="{Binding Title, Mode=OneWay}"
+                                                                         FontFamily="{StaticResource TextFont}"
+                                                                         FontSize="13"
+                                                                         Foreground="{StaticResource InkBrush}" />
+                                                                </TextBlock>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <TextBlock Grid.Row="3" Style="{StaticResource StatusText}" FontSize="11.5" TextWrapping="Wrap"
+                                       Margin="18,8,18,16"
+                                       Text="年份依某套年表；爭議寫在事件備註。按「關閉」、Esc 或點卡片外即可收起。" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- 事件卡：只列那一年的聖經大事與世界歷史，和人物卡、節期卡分開。
+                     卡上有可點的經文，所以整個圖層要能接收滑鼠；可拖移。 -->
+                <Grid x:Name="EventLayer" Grid.Row="0" Grid.RowSpan="5" Visibility="Collapsed">
+                    <Border x:Name="EventCard" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Width="520" Background="{StaticResource PaperBrush}"
+                            BorderBrush="{StaticResource PaperEdgeBrush}" BorderThickness="1"
+                            MouseLeftButtonDown="OnCardDragStart"
+                            MouseMove="OnCardDragMove"
+                            MouseLeftButtonUp="OnCardDragEnd">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270"
+                                              Opacity="0.16" Color="{StaticResource CardShadowColor}" />
+                        </Border.Effect>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" Height="3" Background="{StaticResource AccentBrush}" />
+
+                            <StackPanel Grid.Row="1" Margin="18,14,18,0" Cursor="SizeAll"
+                                        Background="Transparent">
+                                <Grid>
+                                    <TextBlock Text="{Binding CalendarEventTitle}"
+                                               FontFamily="{StaticResource TextFont}" FontSize="21"
+                                               Foreground="{StaticResource InkBrush}"
+                                               TextWrapping="Wrap" Margin="0,0,56,0" />
+                                    <Button Content="關閉" Style="{StaticResource QuietButton}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top"
+                                            Padding="2,2" MinWidth="0" MinHeight="0"
+                                            Cursor="Hand"
+                                            Click="OnCloseEventCardClick"
+                                            AutomationProperties.Name="關閉事件卡" />
+                                </Grid>
+                                <TextBlock Text="{Binding CalendarFeastRangeText}" Style="{StaticResource Subhead}"
+                                           FontSize="12.5" Margin="0,2,0,0" />
+                                <Border Height="1" Background="{StaticResource RuleBrush}" Margin="0,10,0,0" />
+                            </StackPanel>
+
+                            <ScrollViewer Grid.Row="2" Margin="18,0,8,14" VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer.Resources>
+                                    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                                </ScrollViewer.Resources>
+                                <ItemsControl ItemsSource="{Binding CalendarEvents}" Margin="0,2,10,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource RuleBrush}"
+                                                    Padding="0,10">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" FontFamily="{StaticResource TextFont}"
+                                                               FontSize="16.5" FontWeight="SemiBold"
+                                                               Foreground="{StaticResource InkBrush}"
+                                                               TextWrapping="Wrap" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                        <TextBlock Text="{Binding Subtitle}"
+                                                                   Style="{StaticResource StatusText}" FontSize="12.5" />
+                                                        <Border BorderBrush="{StaticResource RuleBrush}" BorderThickness="1"
+                                                                CornerRadius="2" Padding="5,0" Margin="8,0,0,0"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding BasisText}" FontFamily="{StaticResource UiFont}"
+                                                                       FontSize="10.5" Foreground="{StaticResource MutedInkBrush}" />
+                                                        </Border>
+                                                        <controls:ReferenceLinks Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                                 Reference="{Binding Reference}"
+                                                                                 LinkStyle="{StaticResource VerseLink}">
+                                                            <controls:ReferenceLinks.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsSacred}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </controls:ReferenceLinks.Style>
+                                                        </controls:ReferenceLinks>
+                                                        <TextBlock Text="{Binding Reference}"
+                                                                   FontFamily="{StaticResource UiFont}"
+                                                                   Foreground="{StaticResource MutedInkBrush}"
+                                                                   FontSize="12.5"
+                                                                   Margin="8,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsPlainReference}" Value="True">
+                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Note}" Style="{StaticResource StatusText}"
+                                                               FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+
             </Grid>
         </Border>
     </Grid>

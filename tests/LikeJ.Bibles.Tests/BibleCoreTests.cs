@@ -106,10 +106,19 @@ public class BibleReferenceTests
     [Fact]
     public void Splits_multiple_references()
     {
-        var references = BibleReference.ParseMany("創1:1-5；詩23 太5:3");
+        var references = BibleReference.ParseMany("創1:1-5；詩23；太5:3");
 
         Assert.Equal(3, references.Count);
         Assert.Equal("詩篇", references[1].Book.Name);
+    }
+
+    [Fact]
+    public void Parse_many_does_not_split_on_spaces_inside_a_reference()
+    {
+        var references = BibleReference.ParseMany("創 1:1；詩 23");
+
+        Assert.Equal(2, references.Count);
+        Assert.Equal(1, references[0].Chapter);
     }
 }
 
