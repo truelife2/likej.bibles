@@ -344,8 +344,8 @@ public partial class MainWindow : Window
                     var verse = int.TryParse(Environment.GetEnvironmentVariable("LIKEJ_BIBLES_COMPARE_FROM_VERSE"), out var shotVerse)
                                 && shotVerse > 0
                         ? shotVerse
-                        : CaptureFreeAnchors() is { } anchors && anchors.TryGetValue(compareFromColumn - 1, out var anchor)
-                            ? anchor.Verse
+                        : CaptureFreeAnchors() is { } anchors && anchors.TryGetValue(compareFromColumn - 1, out var anchorVerse)
+                            ? anchorVerse
                             : 1;
 
                     _viewModel.OpenCompareTabFromColumn(compareFromColumn - 1, verse);
@@ -1773,6 +1773,18 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { Tag: SearchHit hit }) _viewModel.OpenHit(hit);
     }
 
+    /// <summary>查詢結果右鍵「在新頁籤開啟」：另外開一頁停在這一節，原本這一頁不動。</summary>
+    private void OnSearchHitNewTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SearchHitRow row }) _viewModel.OpenHitInNewTab(row.Hit);
+    }
+
+    /// <summary>查詢結果右鍵「以新欄開啟」：在目前這一頁多加一欄放這一節，最多四欄，並自動切到自由對照。</summary>
+    private void OnSearchHitNewColumnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SearchHitRow row }) _viewModel.OpenHitInNewColumn(row.Hit);
+    }
+
     /// <summary>捲到剛跳過去的那一節；版面排完才量得到位置，所以延後一個 dispatcher 週期。</summary>
     private void OnVerseLocate(object? sender, int verse) =>
         Dispatcher.BeginInvoke(() => ScrollToVerse(verse), DispatcherPriority.Background);
@@ -2378,6 +2390,18 @@ public partial class MainWindow : Window
         if (sender is FrameworkElement { Tag: MarkRow row }) _viewModel.OpenMark(row);
     }
 
+    /// <summary>標記清單右鍵「在新頁籤開啟」：另外開一頁停在這個標記的位置。</summary>
+    private void OnMarkRowNewTabClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: MarkRow row }) _viewModel.OpenMarkInNewTab(row);
+    }
+
+    /// <summary>標記清單右鍵「以新欄開啟」：在目前這一頁多加一欄放這個標記，最多四欄，並自動切到自由對照。</summary>
+    private void OnMarkRowNewColumnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: MarkRow row }) _viewModel.OpenMarkInNewColumn(row);
+    }
+
     /// <summary>面板列右端的 ×：兩段式確認，第一次只變「確定？」，四秒內再按同一顆才移除。</summary>
     private void OnRemoveMarkClick(object sender, RoutedEventArgs e)
     {
@@ -2424,7 +2448,7 @@ public partial class MainWindow : Window
 
     private DispatcherTimer? _markDeleteTimer;
 
-    /// <summary>「帶回指定欄」只在自由對照、而且不只一欄時才有意義；其餘情況整項隱藏。</summary>
+    /// <summary>「帶回指定欄」不只一欄時才有意義；自由對照與同章對照都可用，單欄時整項隱藏。</summary>
     private void OnMarkRowMenuOpened(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu menu) return;
@@ -2443,8 +2467,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 兩個面板共用的「帶回指定欄」子選單：只在自由對照、多於一欄時出現；
-    /// 標題寫出各欄譯本，選了才知道會換成哪一版。
+    /// 兩個面板共用的「帶回指定欄」子選單：多於一欄就出現（自由對照與同章對照都可用）；
+    /// 標題寫出各欄譯本，選了才知道會換成哪一版。四欄時順便把「以新欄開啟」收起來。
     /// </summary>
     private void PopulateColumnMenu(ContextMenu menu)
     {
@@ -2453,13 +2477,17 @@ public partial class MainWindow : Window
         if (submenu is null) return;
 
         var columns = _viewModel.ColumnCount;
-        var visible = _viewModel.IsFreeCompare && columns > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var visible = columns > 1 ? Visibility.Visible : Visibility.Collapsed;
         submenu.Visibility = visible;
 
         // 子選單收起來時，緊接在後面的分隔線也要一起收，不然會留下兩條線疊在一起。
         foreach (var separator in menu.Items.OfType<Separator>()
                      .Where(item => item.Tag as string == "columnDividerTail"))
             separator.Visibility = visible;
+
+        // 「以新欄開啟」四欄時沒有位置，整項收起來；後面的分隔線照留，不會兩條疊在一起。
+        foreach (var newColumn in menu.Items.OfType<MenuItem>().Where(item => item.Uid == "newColumnMenu"))
+            newColumn.Visibility = columns < 4 ? Visibility.Visible : Visibility.Collapsed;
 
         var index = 0;
         foreach (var item in submenu.Items.OfType<MenuItem>())
@@ -2516,8 +2544,8 @@ public partial class MainWindow : Window
         // 捲到右鍵的那一節；取不到時退回這一欄最上面那一節。
         var firstVerse = item.CommandParameter is VerseLine line && line.Verse > 0
             ? line.Verse
-            : CaptureFreeAnchors() is { } anchors && anchors.TryGetValue(column.Index, out var anchor)
-                ? anchor.Verse
+            : CaptureFreeAnchors() is { } anchors && anchors.TryGetValue(column.Index, out var anchorVerse)
+                ? anchorVerse
                 : 1;
 
         _viewModel.OpenCompareTabFromColumn(column.Index, firstVerse);
@@ -2725,8 +2753,8 @@ public partial class MainWindow : Window
         {
             var verses = new int[Math.Max(1, _viewModel.Columns.Count)];
             if (CaptureFreeAnchors() is { } anchors)
-                foreach (var (column, anchor) in anchors)
-                    if (column >= 0 && column < verses.Length) verses[column] = anchor.Verse;
+                foreach (var (column, verse) in anchors)
+                    if (column >= 0 && column < verses.Length) verses[column] = verse;
 
             return verses;
         }
@@ -3003,7 +3031,7 @@ public partial class MainWindow : Window
     private int TopVerseOfFirstColumn()
     {
         if (_viewModel.IsFreeCompare)
-            return CaptureFreeAnchors() is { } anchors && anchors.TryGetValue(0, out var anchor) ? anchor.Verse : 0;
+            return CaptureFreeAnchors() is { } anchors && anchors.TryGetValue(0, out var anchorVerse) ? anchorVerse : 0;
 
         return CaptureScrollAnchor()?.Verse ?? 0;
     }
@@ -3029,8 +3057,8 @@ public partial class MainWindow : Window
         _readingScroller ??= VerseList.Template.FindName("PART_Scroller", VerseList) as ScrollViewer
             ?? throw new InvalidOperationException("閱讀區的捲軸還沒建立。");
 
-    /// <summary>自由對照是每欄一條自己的捲軸，所以逐欄記位置。</summary>
-    private Dictionary<int, (int Verse, double Offset)>? _freeAnchors;
+    /// <summary>自由對照是每欄一條自己的捲軸，所以逐欄記「最上面那一節」。</summary>
+    private Dictionary<int, int>? _freeAnchors;
 
     private void ChangeColumnCount(int count)
     {
@@ -3120,9 +3148,13 @@ public partial class MainWindow : Window
         return scrollers;
     }
 
-    private Dictionary<int, (int Verse, double Offset)>? CaptureFreeAnchors()
+    /// <summary>
+    /// 自由對照每欄目前最上面那一節（含被切掉一半的那一節）。只記節號、不記像素：
+    /// 換欄數時欄寬會變、文字換行跟著變，同一個像素高度已經不是同一節了。
+    /// </summary>
+    private Dictionary<int, int>? CaptureFreeAnchors()
     {
-        var anchors = new Dictionary<int, (int Verse, double Offset)>();
+        var anchors = new Dictionary<int, int>();
         var scrollers = FreeScrollers();
 
         for (var index = 0; index < scrollers.Count; index++)
@@ -3143,21 +3175,24 @@ public partial class MainWindow : Window
             }
 
             if (first?.DataContext is VerseLine line && StartOf(line.Label) is var number && number > 0)
-                anchors[index] = (number, top);
+                anchors[index] = number;
         }
 
         return anchors.Count > 0 ? anchors : null;
     }
 
-    /// <summary>逐欄還原；某一欄的那一節不見了（換章）就讓那一欄回到最上面，其他欄不動。</summary>
-    private void RestoreFreeAnchors(Dictionary<int, (int Verse, double Offset)>? anchors)
+    /// <summary>
+    /// 逐欄還原：把剛才最上面那一節貼回上緣，不看像素——欄寬一變，文字換行就不同了，
+    /// 沿用舊的偏移量會讓最上面的節偏掉。某一欄的那一節不見了（換章）就讓那一欄回到最上面。
+    /// </summary>
+    private void RestoreFreeAnchors(Dictionary<int, int>? anchors)
     {
         var scrollers = FreeScrollers();
 
         for (var index = 0; index < scrollers.Count; index++)
         {
             var scroller = scrollers[index];
-            if (anchors is null || !anchors.TryGetValue(index, out var anchor)) continue;
+            if (anchors is null || !anchors.TryGetValue(index, out var verse)) continue;
 
             if (scroller.Content is not ItemsControl list)
             {
@@ -3168,12 +3203,12 @@ public partial class MainWindow : Window
             var placed = false;
             for (var item = 0; item < list.Items.Count; item++)
             {
-                if (list.Items[item] is not VerseLine line || !StartsAt(line.Label, anchor.Verse)) continue;
+                if (list.Items[item] is not VerseLine line || !StartsAt(line.Label, verse)) continue;
 
                 if (list.ItemContainerGenerator.ContainerFromIndex(item) is FrameworkElement container)
                 {
                     var top = container.TransformToAncestor(scroller).Transform(new Point(0, 0)).Y;
-                    scroller.ScrollToVerticalOffset(scroller.VerticalOffset + top - anchor.Offset);
+                    scroller.ScrollToVerticalOffset(scroller.VerticalOffset + top);
                     placed = true;
                 }
 

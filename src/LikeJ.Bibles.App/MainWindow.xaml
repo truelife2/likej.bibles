@@ -1088,10 +1088,17 @@
                                             Click="OnSearchHitClick"
                                             AutomationProperties.Name="{Binding Reference}"
                                            >
-                                        <!-- 右鍵：把這一節帶回指定欄（只有自由對照、多於一欄時才出現）。 -->
+                                        <!-- 右鍵：把這一節帶回指定欄（多於一欄時才出現，自由對照與同章對照都可用）。 -->
                                         <Button.ContextMenu>
                                             <ContextMenu Style="{StaticResource VerseMenu}"
                                                          Opened="OnSearchHitMenuOpened">
+                                                <!-- 在新頁籤開啟：跟點一下一樣停在這一節，但原本這一頁不動。 -->
+                                                <MenuItem Header="在新頁籤開啟" Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnSearchHitNewTabClick" />
+                                                <!-- 以新欄開啟：在目前這一頁多加一欄放這一節，最多四欄（會自動切到自由對照）。 -->
+                                                <MenuItem Header="以新欄開啟" Style="{StaticResource VerseMenuItem}"
+                                                          Uid="newColumnMenu" Click="OnSearchHitNewColumnClick" />
+                                                <Separator Style="{StaticResource VerseMenuSeparator}" />
                                                 <!-- 右鍵直接標記這一節，不必先跳過去再標。 -->
                                                 <MenuItem Header="標記" Style="{StaticResource VerseMenuItem}" Uid="searchMarkMenu" />
                                                 <MenuItem Header="帶回指定欄" Style="{StaticResource VerseMenuItem}"
@@ -1321,10 +1328,20 @@
                                         <!-- 右鍵改分類：不必先跳過去、也不必從經文重新標一次。 -->
                                         <Button.ContextMenu>
                                             <ContextMenu Style="{StaticResource VerseMenu}" Opened="OnMarkRowMenuOpened">
+                                                <!-- 在新頁籤開啟：另外開一頁停在這個標記的位置，目前這一頁不動。 -->
+                                                <MenuItem Header="在新頁籤開啟" Style="{StaticResource VerseMenuItem}"
+                                                          Click="OnMarkRowNewTabClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <!-- 以新欄開啟：在目前這一頁多加一欄放這個標記，最多四欄（會自動切到自由對照）。 -->
+                                                <MenuItem Header="以新欄開啟" Style="{StaticResource VerseMenuItem}"
+                                                          Uid="newColumnMenu" Click="OnMarkRowNewColumnClick"
+                                                          Tag="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <Separator Style="{StaticResource VerseMenuSeparator}" />
                                                 <MenuItem Header="改分類" Style="{StaticResource VerseMenuItem}" Uid="rowMarkMenu" />
                                                 <Separator Style="{StaticResource VerseMenuSeparator}" />
-                                                <!-- 自由對照限定：直接把這個標記帶回第 N 欄，不必先跳到那一欄再開面板。
-                                                     欄數與模式在選單打開時才決定（OnMarkRowMenuOpened），自由模式之外整項隱藏。 -->
+                                                <!-- 直接把這個標記帶回第 N 欄，不必先跳到那一欄再開面板；
+                                                     同章對照是整頁到那一章、這一版放第 N 欄。
+                                                     欄數在選單打開時才決定（OnMarkRowMenuOpened），單欄時整項隱藏。 -->
                                                 <MenuItem Header="帶回指定欄" Style="{StaticResource VerseMenuItem}"
                                                           CommandParameter="toColumn">
                                                     <MenuItem Header="第 1 欄" Style="{StaticResource VerseMenuItem}"

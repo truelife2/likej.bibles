@@ -1640,6 +1640,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         VerseLocate?.Invoke(this, reference.FromVerse ?? 0);
     }
 
+    /// <summary>標記清單右鍵「在新頁籤開啟」：另外開一頁停在這個標記的位置，目前這一頁不動。</summary>
+    public void OpenMarkInNewTab(MarkRow? row)
+    {
+        if (row is null) return;
+        if (BibleReference.TryParse(row.Reference) is not { } reference) return;
+
+        OpenReferenceInNewTab(reference, MarkTextVersion(row.Reference));
+    }
+
     /// <summary>從標記清單直接指定帶回第幾欄（自由對照用）：只換那一欄，其他欄留在原位。</summary>
     public void OpenMarkIntoColumn(MarkRow? row, int columnIndex)
     {
@@ -1666,6 +1675,24 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
     private void LoadIntoColumn(int columnIndex, BibleReference reference, BibleVersion? preferred = null)
     {
         columnIndex = Math.Clamp(columnIndex, 0, Math.Max(0, _columns.Count - 1));
+
+        // 同章對照：各欄一定讀同一章，指定第 N 欄的意思是「這一版放第 N 欄」，
+        // 整頁跟著到那一章；換的是那一欄的譯本，不是那一欄的卷章。
+        if (_mode != ReadingMode.Free)
+        {
+            RememberSpotBefore(0, reference.Book, reference.Chapter);
+            PreferEdition(columnIndex, reference.Book, preferred);
+
+            _book = reference.Book;
+            _chapter = reference.Chapter;
+            _fromVerse = null;
+            _toVerse = null;
+
+            Reload();
+            VerseLocate?.Invoke(this, reference.FromVerse ?? 0);
+            return;
+        }
+
         RememberSpotBefore(columnIndex, reference.Book, reference.Chapter);
         PreferEdition(columnIndex, reference.Book, preferred);
 
@@ -2330,6 +2357,85 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         Tabs.Insert(_activeTabIndex + 1, tab);
         UpdateCloseFlags();
         ActivateTab(tab);
+    }
+
+    /// <summary>
+    /// 查詢結果與標記清單共用的「在新頁籤開啟」：一律從單欄開始，停在
+    /// <paramref name="reference"/> 的章，換頁後捲到那一節。讀法照目前這一頁
+    /// （對照／自由），欄數不跟——新頁籤是為了單獨看這一節，照搬目前欄數沒有意義。
+    /// <paramref name="preferred"/> 是這一筆出自的譯本；只有這一卷沒有那一版才退回第 1 欄的譯本。
+    /// </summary>
+    private void OpenReferenceInNewTab(BibleReference reference, BibleVersion? preferred)
+    {
+        var display = new BibleReference(reference.Book, reference.Chapter, null, null).Display;
+
+        var available = BibleRepository.VersionsFor(reference.Book);
+        bool Supports(BibleVersion version) => available.Any(item => item.Code == version.Code);
+
+        var fallback = _columns.FirstOrDefault()?.Version ?? _leftVersion;
+        var version = preferred is not null && Supports(preferred) ? preferred
+            : Supports(fallback) ? fallback
+            : available.FirstOrDefault() ?? fallback;
+
+        var tab = new ReadingTab
+        {
+            Reference = display,
+            LeftVersion = version.Code,
+            RightVersion = version.Code,
+            Mode = ModeCode(),
+            ColumnCount = 1,
+            Versions = [version.Code],
+            References = [display],
+            Verses = [reference.FromVerse ?? 0],
+            Title = display,
+        };
+
+        SyncActiveTab();
+        Tabs.Insert(_activeTabIndex + 1, tab);
+        UpdateCloseFlags();
+        ActivateTab(tab);
+    }
+
+    /// <summary>查詢結果右鍵「以新欄開啟」：在目前這一頁多加一欄放這一節，四欄為限。</summary>
+    public void OpenHitInNewColumn(SearchHit? hit)
+    {
+        if (hit is null) return;
+
+        OpenReferenceInNewColumn(new BibleReference(hit.Book, hit.Chapter, hit.Start, null), EditionOf(hit));
+    }
+
+    /// <summary>標記清單右鍵「以新欄開啟」：在目前這一頁多加一欄放這個標記。</summary>
+    public void OpenMarkInNewColumn(MarkRow? row)
+    {
+        if (row is null) return;
+        if (BibleReference.TryParse(row.Reference) is not { } reference) return;
+
+        OpenReferenceInNewColumn(reference, MarkTextVersion(row.Reference));
+    }
+
+    /// <summary>
+    /// 兩個清單共用的「以新欄開啟」：欄數加一（最多四欄），新欄放這一筆的譯本。
+    /// 這是拿一欄去看別的卷章，所以自動切到自由對照；切換前先把每一欄釘在目前看到的
+    /// 卷章，免得切過去時冒出上一次自由對照留下的舊位置。只有新欄換過去，其他欄留在原位。
+    /// </summary>
+    private void OpenReferenceInNewColumn(BibleReference reference, BibleVersion? preferred)
+    {
+        if (_columns.Count >= 4) return;
+
+        if (_mode != ReadingMode.Free)
+        {
+            for (var index = 1; index < _columns.Count; index++)
+            {
+                _freeBooks[index] = _book;
+                _freeChapters[index] = _chapter;
+            }
+
+            Mode = ReadingMode.Free;
+        }
+
+        var column = _columns.Count;
+        ColumnCount = column + 1;
+        LoadIntoColumn(column, reference, preferred);
     }
 
     /// <summary>
@@ -3259,6 +3365,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
         IsSearchOpen = false;
         Reload();
         VerseLocate?.Invoke(this, hit.Start);
+    }
+
+    /// <summary>查詢結果右鍵「在新頁籤開啟」：另外開一頁停在這一節，原本這一頁與結果都留著。</summary>
+    public void OpenHitInNewTab(SearchHit? hit)
+    {
+        if (hit is null) return;
+
+        OpenReferenceInNewTab(new BibleReference(hit.Book, hit.Chapter, hit.Start, null), EditionOf(hit));
     }
 
     /// <summary>查詢結果右鍵「帶回指定欄」：只把那一欄換到命中的章節，其他欄不動。</summary>
@@ -6236,7 +6350,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, ISpeechContext
 
         if (_mode == ReadingMode.Free)
         {
-            for (var index = 0; index < _columns.Count; index++)
+            // 固定看四個欄位：欄數不是「讀哪一段」，增減欄數時其他欄要留在原位，
+            // 不能因為 key 跟著欄數變就被當成換章，把捲軸丟掉。
+            for (var index = 0; index < 4; index++)
                 parts.Add($"{ColumnBook(index)?.Short}:{ColumnChapter(index)}");
         }
         else
