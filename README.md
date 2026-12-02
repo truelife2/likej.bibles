@@ -1,3 +1,9 @@
+> 敬畏耶和華是智慧的開端，認識至聖者便是聰明。
+>
+> *The fear of the LORD is the beginning of wisdom: and the knowledge of the holy is understanding.*
+>
+> ——箴言 9:10
+
 # LikeJ 聖經
 
 Windows 桌面聖經軟體，正體中文介面，.NET 10 + WPF。
@@ -39,6 +45,8 @@ Windows 桌面聖經軟體，正體中文介面，.NET 10 + WPF。
 
 1. 取得專案（clone 或下載 ZIP）。
 2. 雙擊 `啟動.bat`。第一次會先發佈到 `bin\`，之後直接開啟。
+
+> 專案不附經文資料：`data\聖經`、`data\次經` 要自己準備，程式才讀得到聖經（見〈譯本來源〉）。
 
 或使用開發模式：
 
@@ -111,7 +119,31 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\tools\portable.ps1
 
 > 目前可攜版只打包 `data\聖經` 與 `data\次經`；人物年表需要的 `data\人物` 請自行一併複製。
 
-## 資料授權
+## 譯本來源
 
-經文抓取自 bible.fhl.net；各譯本有版權，公開發佈前需確認授權（詳見 `docs\03-經文資料規格.md`）。
-人物與事件年表的依據、年份政策見 `docs\10-人物年表.md`。
+九個正典譯本依下列來源取得，再整理成 `data\聖經\<版本>\<卷名>.txt`；版本代號與節數見
+`docs\03-經文資料規格.md`。
+
+| 譯本 | 資料出處 |
+| --- | --- |
+| 和合本（2010，神版） | [香港聖經公會和合本修訂版][rcuv]（RCUV1） |
+| 新標點和合本（神版） | [香港聖經公會和合本修訂版][rcuv]（CUNP1） |
+| 和合本（2010，上帝版） | [信望愛信仰與聖經資源中心][fhl] |
+| 和合本（1919，上帝版） | [信望愛信仰與聖經資源中心][fhl] |
+| 恢復本 | [信望愛信仰與聖經資源中心][fhl] |
+| 現代中文譯本（2019） | [信望愛信仰與聖經資源中心][fhl] |
+| 現代台語漢文（2021） | [信望愛信仰與聖經資源中心][fhl] |
+| 巴克禮台漢本（1933） | [信望愛信仰與聖經資源中心][fhl] |
+| 英王欽定本（1611） | [信望愛信仰與聖經資源中心][fhl]（公有領域） |
+
+次經版本：以諾一書（中文）取自 [聖言 Verbum](https://legeverbum.com/) 的自譯；以諾一書（Charles 1917）
+取自同站的 [英文逐節](https://legeverbum.com/r/apocrypha/enoch/1)；禧年書（Charles 1917）取自
+[sacred-texts.com](https://sacred-texts.com/bib/jub/)，禧年書（中文）為黃根春《基督教典外文獻》舊約篇第四冊。
+詳細出處與限制見 `docs\07-次經資料規格.md`。
+
+**GitHub 上的專案沒有附經文資料。** `data\` 不進版控，clone 下來只有程式碼與文件；
+`data\聖經`、`data\次經`、`data\人物` 都要自行準備（格式見 `docs\03`、`docs\07`、`docs\10`）。
+各譯本權利屬原翻譯與出版機構，本專案不隨附、也不代為散布。
+
+[rcuv]: https://rcuv.hkbs.org.hk/
+[fhl]: https://bible.fhl.net/
