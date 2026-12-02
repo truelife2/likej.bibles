@@ -53,7 +53,7 @@ foreach ($name in @('聖經', '次經')) {
 
 # A short note for whoever receives the copied folder.
 $readme = @'
-LikeJ 聖經（可攜版）
+聖經（可攜版）
 
 1. 直接把整個 LikeJ.Bibles 資料夾複製到別台電腦，雙擊 LikeJ.Bibles.exe 即可。
 2. 不必安裝 .NET；經文資料在 data\ 裡，請一起帶走。
